@@ -1,0 +1,99 @@
+# Dependencies
+node_modules
+jspm_packages/
+web_modules/
+bower_components
+
+# Output / Build
+out
+dist
+build/Release
+
+# Package archives
+*.tgz
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage
+cov/
+!coverage/test-results.xml
+coverage
+*.lcov
+.nyc_output
+lib-cov
+
+# Caches
+.cache
+.parcel-cache
+.eslintcache
+.stylelintcache
+*.tsbuildinfo
+**/*.bak
+
+# npm / yarn
+.npm
+.yarn-integrity
+.node_repl_history
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/sdks
+!.yarn/versions
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# IDE / Editor
+.idea
+.vscode-test
+
+# OS
+.DS_Store
+
+# Framework build output
+.next
+.nuxt
+.svelte-kit/
+.vuepress/dist
+**/.vitepress/dist
+**/.vitepress/cache
+.docusaurus
+.temp
+**/.tmp*
+
+# Build tool configs
+.lock-wscript
+.grunt
+
+# Serverless / Cloud
+.serverless/
+.fusebox/
+.dynamodb/
+.firebase/
+
+# Vite
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+# Vendor worktrees (created by tests/bump-upstream.ts)
+vendor/vanilla-extract--*/
+
+# Other
+.tern-port

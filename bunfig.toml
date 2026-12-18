@@ -1,0 +1,105 @@
+# Runtime
+telemetry = false
+logLevel = "debug"
+
+[console]
+depth = 4
+
+[run]
+bun = true
+shell = "bun"
+silent = true
+noOrphans = true
+
+[install]
+exact = false
+frozenLockfile = false
+lockfile = true
+dev = true
+peer = true
+optional = true
+linker = "hoisted"
+
+[install.cache]
+disable = false
+disableManifest = false
+
+[fmt]
+ignorePatterns = ["vendor/", "cov/", "coverage/", ".claude/", "**/.tmp*/"]
+printWidth = 110
+tabWidth = 2
+semi = false
+singleQuote = true
+proseWrap = "preserve"
+sortImports = true
+
+[lint]
+ignorePatterns = ["vendor/", "cov/", "coverage/", ".claude/", "**/.tmp*/"]
+typeAware = true
+plugins = ["./src/eslint-plugin.ts"]
+
+[lint.rules]
+"import/no-restricted-paths" = [
+  "error",
+  { zones = [
+    { target = "src/{worker,evaluateModule,ruleLocation,adapter,serialize,fileScope,debugIds,sourceMap,moduleSerializer,utils}.ts", from = "src/{index,evaluate,compiler,workerPool,hmr,cache,precompile,criticalCss,development,styles}.ts" },
+    { target = "src/{evaluateModule,ruleLocation,adapter,serialize,fileScope,debugIds,sourceMap,moduleSerializer,utils}.ts", from = "src/worker.ts" },
+  ] },
+]
+"vanilla-extract/no-global-style-outside-css" = "warn"
+
+[[lint.overrides]]
+files = ["**/*.css.ts", "**/*.css.tsx"]
+
+[lint.overrides.rules]
+"vanilla-extract/no-inline-theme-vars" = "warn"
+"vanilla-extract/no-single-style-object-array" = "warn"
+"vanilla-extract/no-unused-style" = "warn"
+"vanilla-extract/omit-redundant-style" = ["warn", { mode = "safe", requireTypeInfoForFix = true }]
+"vanilla-extract/prefer-style-array-composition" = "warn"
+"vanilla-extract/style-export-name" = "warn"
+
+[test]
+root = "./tests"
+timeout = 3000
+smol = false
+randomize = true
+rerunEach = 3
+concurrentTestGlob = "**/*.concurrent.test.ts"
+coverage = true
+coverageSkipTestFiles = false
+coverageThreshold = { line = 0.9, function = 0.9, statement = 0.9 }
+coverageReporter = ["text", "lcov"]
+coverageIgnoreSourceMaps = false
+coverageDir = "cov"
+coveragePathIgnorePatterns = [
+  "*.config.js",
+  "*.config.cjs",
+  "*.config.mjs",
+  "*.config.ts",
+  "dist/**",
+  "cov/**",
+  "node_modules/**",
+  "vendor/**/node_modules/**",
+  "vendor/**/packages/**",
+  "vendor/**/tests/**",
+  "vendor/**/test-helpers/**",
+  "ext/**/node_modules/**",
+  "ext/**/packages/**",
+  "ext/**/tests/**",
+  "ext/**/test-helpers/**",
+  "third-party/**/node_modules/**",
+  "third-party/**/packages/**",
+  "third-party/**/tests/**",
+  "third-party/**/test-helpers/**",
+]
+# uncomment seed for deterministic tests to debug tests
+# seed = 2444615283
+# set preload if needed. preload should only contain global state prep
+# for file/scope-level mocking, make sure to do that in the appropriate file/scope
+# otherwise you will contaminate test state across tests
+preload = ["./tests/preload.ts", "./tests/happydom.ts"]
+
+[test.reporter]
+dots = true
+junit = "cov/test-results.xml"

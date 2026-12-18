@@ -1,0 +1,16 @@
+{
+  "name": "@earthlings/vanilla-extract-plugin-bun",
+  "version": "0.1.0",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./criticalCss": "./src/criticalCss.ts",
+    "./precompile": "./src/precompile.ts",
+    "./eslint-plugin": "./src/eslint-plugin.ts",
+    "./macros/theme": "./src/macros/theme.ts",
+    "./macros/css": "./src/macros/css.ts"
+  },
+  "publish": {
+    "include": ["src/**/*.ts", "LICENSE", "README.md", "jsr.json"]
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "name": "@earthlings/vanilla-extract-plugin-bun",
+  "version": "0.1.0",
+  "description": "Bun bundler plugin for vanilla-extract CSS-in-JS — compiles .css.ts files into static CSS at build time",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "url": "https://github.com/earthlings-dev/vanilla-extract-plugin-bun"
+  },
+  "keywords": [
+    "bun",
+    "vanilla-extract",
+    "css-in-js",
+    "bundler-plugin",
+    "css",
+    "static-css"
+  ],
+  "files": [
+    "src",
+    "LICENSE",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "bun": "./src/index.ts",
+      "import": "./src/index.ts"
+    },
+    "./criticalCss": {
+      "bun": "./src/criticalCss.ts",
+      "import": "./src/criticalCss.ts"
+    },
+    "./precompile": "./src/precompile.ts",
+    "./eslint-plugin": "./src/eslint-plugin.ts",
+    "./macros/theme": {
+      "macro": "./src/macros/theme.ts",
+      "bun": "./src/macros/theme.ts",
+      "import": "./src/macros/theme.ts"
+    },
+    "./macros/css": {
+      "macro": "./src/macros/css.ts",
+      "bun": "./src/macros/css.ts",
+      "import": "./src/macros/css.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test:upstream": "cd vendor/vanilla-extract && bun node_modules/vitest/vitest.mjs run --config ../../tests/upstream.vitest.ts --configLoader native",
+    "test:browser": "bun --bun run playwright test --config tests/upstream.playwright.ts",
+    "lint:fix": "bun lint --fix",
+    "format": "bun fmt",
+    "tidy": "rm -rf node_modules/.cache || true",
+    "clean": "rm -rf node_modules || true",
+    "dclean": "rm -rf bun.lock node_modules || true",
+    "install-fnm": "curl -fsSL https://fnm.vercel.app/install | bash -s -- --install-dir \"$DEV_HOME/fnm\" --skip-shell",
+    "install-node-latest": "fnm install --latest",
+    "install-npm-latest": "fnm exec --using=latest npm i -g npm@latest",
+    "update-npm-g": "fnm exec --using=latest npm u -g",
+    "prepare-npm-latest": "bun install-node-latest && bun install-npm-latest && bun update-npm-g",
+    "npm": "fnm exec --using=latest npm",
+    "search": "bun npm search",
+    "node": "fnm exec --using=latest node"
+  },
+  "engines": {
+    "bun": ">=1.4.5 || >=1.5.0-canary.1"
+  },
+  "dependencies": {
+    "oxc-parser": "0.163.0"
+  },
+  "peerDependencies": {
+    "@vanilla-extract/css": "^1.21.3",
+    "@vanilla-extract/css-utils": "^0.1.6",
+    "@vanilla-extract/dynamic": "^2.1.5",
+    "@vanilla-extract/recipes": "^0.5.7",
+    "@vanilla-extract/sprinkles": "^1.7.1"
+  },
+  "peerDependenciesMeta": {
+    "@vanilla-extract/css-utils": {
+      "optional": true
+    },
+    "@vanilla-extract/dynamic": {
+      "optional": true
+    },
+    "@vanilla-extract/recipes": {
+      "optional": true
+    },
+    "@vanilla-extract/sprinkles": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/bun": "^1.4.5",
+    "@vanilla-extract/css": "^1.21.3",
+    "@vanilla-extract/css-utils": "^0.1.6",
+    "@vanilla-extract/dynamic": "^2.1.5",
+    "@vanilla-extract/recipes": "^0.5.7",
+    "@vanilla-extract/sprinkles": "^1.7.1",
+    "happy-dom": "^21.0.4"
+  }
+}
