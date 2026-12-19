@@ -41,6 +41,7 @@ Install the plugin's dependencies, initialize the pinned checkout, and verify th
 
 ```sh
 bun install --frozen-lockfile
+bun run setup:solid
 bun tests/bump-upstream.ts
 bun test tests/upstream-fixtures.test.ts
 ```
@@ -183,7 +184,11 @@ Report these two results separately. Node's integration tests cannot establish t
 
 ## Run the browser comparisons
 
+The [WebKit backend](https://bun.com/docs/runtime/webview#backends) requires macOS. The two engine jobs run in parallel and both must pass. Use `bun run test:chromium` on Linux for the Playwright tests. A Chrome WebView would run Chromium again.
+
 ```sh
+bun run setup:solid
+bun run typecheck:integration
 bun run test:browser
 ```
 
@@ -192,6 +197,8 @@ bun run test:browser
 | Standalone HTML                                |            8 |     Minified and unminified |         2 |                                  32 |
 | React components from the upstream application |            8 | Server and client rendering |         2 |                                  32 |
 | Live development server                        |            1 |  Edit and recovery sequence |         2 | Computed-style and state assertions |
+
+The table lists the upstream image checks and the original HTML server workload. Each Chromium viewport also exercises a nested asset route and four Solid scenarios. WebKit runs the six shared behavior cases independently. `bun run test:engines` runs those local cases in parallel without rendering the upstream image matrix. The macOS CI job initializes the upstream source for the font fixture. `bun run test:webview` runs only the WebKit cases.
 
 The standalone fixtures cover features, layers, low-level primitives, recipes, sprinkles, template-string paths, themed styles, and third-party dependencies. The React cases use both router directories for features, recipes, and sprinkles, plus the function serializer and duplication pages. Each React case makes two screenshot assertions.
 

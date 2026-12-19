@@ -11,7 +11,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
 import { compileDev, compileProd } from '../src/compiler'
-import { WorkerPool } from '../src/workerPool'
+import type { WorkerPool } from '../src/workerPool'
 import { compileOpts, withWorkerPool } from './test-helpers'
 
 const SPRINKLES_FIXTURE = 'sprinkles.css.ts'

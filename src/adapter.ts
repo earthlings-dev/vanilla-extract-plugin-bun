@@ -16,6 +16,7 @@ export interface CSSCollector {
   composedClassLists: Composition[]
   /** Associate an emitted rule with its call site even when the class name is a short hash. */
   sourceLines: WeakMap<CSS, number>
+  sourceColumns: WeakMap<CSS, number>
   /** Keep the order in which each scope first emitted a rule. */
   cssByFileScope: Map<string, CSS[]>
   /** All local names that vanilla-extract may need to rewrite in a selector. */
@@ -33,6 +34,7 @@ export type { Composition, CSS }
 export function createCollector(): CSSCollector {
   return {
     sourceLines: new WeakMap(),
+    sourceColumns: new WeakMap(),
     cssByFileScope: new Map(),
     localClassNames: new Set(),
     composedClassLists: [],
@@ -45,6 +47,8 @@ export function createCSSAdapter(collector: CSSCollector, identOption: IdentOpti
     appendCss(css: CSS, fileScope: FileScope) {
       if ('__veLine' in fileScope && typeof fileScope.__veLine === 'number')
         collector.sourceLines.set(css, fileScope.__veLine)
+      if ('__veColumn' in fileScope && typeof fileScope.__veColumn === 'number')
+        collector.sourceColumns.set(css, fileScope.__veColumn)
       const key = stringifyFileScope(fileScope)
       const existing = collector.cssByFileScope.get(key) ?? []
       existing.push(css)

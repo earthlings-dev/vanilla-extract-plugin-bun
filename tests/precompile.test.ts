@@ -20,6 +20,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { readlink, symlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
 import { precompileDesignSystem } from '@earthlings/vanilla-extract-plugin-bun/precompile'
@@ -283,5 +284,39 @@ export const secret = style({ margin: '999px' });`,
     }).catch((error: unknown) => error)
     expect(bad).toBeInstanceOf(Error)
     expect(await Bun.file(join(outdir, 'shared.css.js')).exists()).toBe(false)
+  })
+
+  test('publication leaves a dangling output link intact', async () => {
+    const target = outdir + '-absent'
+    await symlink(target, outdir, 'dir')
+    const result = precompileDesignSystem({ rootPath: fixturesDir, entries: [FIXTURE_SHARED], outdir })
+    expect(await result.catch((error: unknown) => error)).toMatchObject({
+      message: 'Refusing to replace a linked output directory',
+    })
+    expect(await readlink(outdir)).toBe(target)
+  })
+
+  test('a failed bytecode build preserves the last release and successful publication prunes obsolete files', async () => {
+    const options = { rootPath: fixturesDir, outdir, minify: true, precompress: true }
+    await precompileDesignSystem({ ...options, entries: [FIXTURE_SHARED, 'large.css.ts'] })
+    const css = join(outdir, OUTPUT_STYLES_CSS)
+    const original = await Bun.file(css).text()
+    expect(Bun.gunzipSync(Buffer.from(await Bun.file(css + '.gz').bytes())).length).toBe(
+      Buffer.byteLength(original),
+    )
+    expect(await Bun.file(css + '.br').exists()).toBe(true)
+    await Bun.write(join(outdir, 'keep.txt'), 'caller')
+    const broken = await precompileDesignSystem({
+      ...options,
+      entries: ['function-serializer.css.ts'],
+      bytecodeCache: true,
+    }).catch((error: unknown) => error)
+    expect(broken).toBeInstanceOf(Error)
+    expect(await Bun.file(css).text()).toBe(original)
+    await precompileDesignSystem({ ...options, entries: [FIXTURE_SHARED], precompress: false })
+    expect(await Bun.file(join(outdir, 'large.css.js')).exists()).toBe(false)
+    expect(await Bun.file(css + '.gz').exists()).toBe(false)
+    expect(await Bun.file(join(outdir, 'keep.txt')).text()).toBe('caller')
+    expect(await Bun.file(css).text()).toContain('padding')
   })
 })

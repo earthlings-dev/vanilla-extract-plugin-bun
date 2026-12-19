@@ -18,7 +18,7 @@ import { resolve } from 'node:path'
 
 import type { CompileOptions } from '../src/compiler'
 import { compileDev, compileProd } from '../src/compiler'
-import { WorkerPool } from '../src/workerPool'
+import type { WorkerPool } from '../src/workerPool'
 import { withWorkerPool } from './test-helpers'
 import { fixtureAliases } from './upstream-helpers'
 

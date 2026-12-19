@@ -28,7 +28,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
 import { compileDev, compileProd } from '../src/compiler'
 import { evaluateInMainThread } from '../src/evaluate'
-import { CompilationError, WorkerPool } from '../src/workerPool'
+import { CompilationError, type WorkerPool } from '../src/workerPool'
 import { compileOpts, FIXTURE_BASIC, FIXTURE_SHARED, withWorkerPool } from './test-helpers'
 
 const FIXTURE_ENV_VAR = 'env-var.css.ts'

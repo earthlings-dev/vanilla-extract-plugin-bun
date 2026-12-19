@@ -27,10 +27,11 @@ This file provides guidance to coding agents when working with code in this repo
 - `AGENT=1 bun test tests/compiler.test.ts`: run a single test file.
 - `AGENT=1 bun test --test-name-pattern "pattern"`: run tests matching a name.
 - `AGENT=1 bun check` checks project types with Bun. `bun run typecheck` delegates to it.
-- `AGENT=1 bun lint --max-warnings 0` runs the native linter on a supporting canary.
+- `AGENT=1 bun lint --max-warnings 0` runs the native linter on Bun `1.5.0` or a supporting canary.
 - `AGENT=1 bun run lint:fix` applies Bun's lint fixes.
-- `AGENT=1 bun run format` runs `bun fmt` with the project's formatting options.
-- `AGENT=1 bun run test:upstream` runs Vitest with the plugin stylesheet adapter. `AGENT=1 bun run test:browser` runs the Chromium suites. Follow `docs/upstream-testing.md` for setup and the two Node-only files.
+- `AGENT=1 bun run format` runs `bun fmt` and nightly Rustfmt for the optional native crate.
+- `AGENT=1 bun run check:native` checks the Rust crate, runs Clippy, and builds Rustdoc. Use Rust `1.100` or newer. `AGENT=1 bun run test:native` builds the Linux addon and tests Rust and Bun worker behavior.
+- `AGENT=1 bun run test:upstream` runs Vitest with the plugin stylesheet adapter. On macOS, `AGENT=1 bun run test:browser` runs Playwright Chromium and `Bun.WebView` WebKit in parallel. Use `AGENT=1 bun run test:chromium` for Chromium alone. Follow `docs/upstream-testing.md` for setup and the two Node-only files.
 
 ## Runtime & Debugging
 
@@ -69,7 +70,7 @@ The worker pool is initialized lazily because eager worker creation during Bun's
 
 ## Security & Configuration Notes
 
-- Support Bun `1.4.5` and the `1.5.0` canary. Stable lacks native lint. Use `BUN_LINT` to select the lint-capable executable for the rule tests.
+- Support Bun `1.4.5`, `1.5.0`, and the `1.5.0` canary. When testing on `1.4.5`, use `BUN_LINT` to select a lint-capable executable.
 - Upgrade dependency versions and minimum requirements. Compare the manifest and lockfile with the starting versions before committing. Keep historical compatibility fixtures separate from the package requirements.
 - Oxc parses modules that need debug names or source mappings. Bun checks TypeScript, bundles code, and handles CSS.
 - The package exports TypeScript source directly; there is no build step for publishing.

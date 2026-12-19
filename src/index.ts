@@ -15,26 +15,39 @@ import { dirname, relative, resolve } from 'node:path'
 import type { BuildConfig, BunPlugin, PluginBuilder } from 'bun'
 
 import { CompilationCache } from './cache'
-import { compileDev, type CompileOptions, dependencies } from './compiler'
+import { type CompileOptions, dependencies } from './compiler'
 import { DevelopmentGraph } from './development'
 import { normalizePath } from './fileScope'
 import { generateHmrModule } from './hmr'
 import { renderModule } from './moduleSerializer'
+import { attachRuntime, trackRuntime, watching } from './runtimeLoader'
+import { InputChecks, type StyleRevision, type StyleSession } from './session'
 import { type StyleSheet, stylesheetText } from './sourceMap'
 import { StyleRegistry } from './styles'
 import { CSS_TS_FILTER, findPackageName, isScriptLoader } from './utils'
 import type { BundlePayload, CompileResult, ResolutionOptions } from './worker'
-import { WorkerPool } from './workerPool'
+import { CompilationError, WorkerPool } from './workerPool'
 
+export { StyleSession } from './session'
 export { WorkerPool } from './workerPool'
 export type { CompileOptions, DevCompileResult, ProdCompileResult } from './compiler'
-export { extractCriticalCss, extractRouteCss, injectCriticalCss } from './criticalCss'
+export { createStyleManifest, extractCriticalCss, extractRouteCss, injectCriticalCss } from './criticalCss'
 export type { CriticalCssOptions, CriticalCssResult } from './criticalCss'
 export type { DebugIdResult, SourceLineMap, SourceLineMaps } from './debugIds'
 export { deserializeCss, serializeCss } from './serialize'
 
 /** Configure one plugin instance. Options apply to the inner builds that evaluate style modules. */
 export interface VanillaExtractBunOptions {
+  /** Reuse verified results while compiling deterministic styles. The caller owns this session. */
+  session?: StyleSession
+  /** Optional Node-API debug label implementation for unmapped TypeScript styles. */
+  nativeAddon?: string
+  /** Isolate static evaluation in a disposable Bun.ModuleGraph. */
+  isolated?: boolean
+  /** Use the same inner resolution settings for both halves of an application. */
+  resolution?: ResolutionOptions
+  /** @internal Validate the input snapshot before releasing coordinated outputs. */
+  revision?: StyleRevision
   /**
    * Select the value of `process.env.NODE_ENV` during evaluation. An explicit environment map can override this value.
    * A static build defaults to production. Runtime imports and HTML routes default to development unless the process starts in production.
@@ -85,7 +98,7 @@ export interface VanillaExtractBunOptions {
  * Keep runtime styles for one application or test host.
  *
  * Look up an entry by the absolute path Bun passed to `onLoad`. Each entry includes its dependencies.
- * The combined stylesheet uses the first occurrence of each file for ordering and the last collected value for its content.
+ * The combined stylesheet keeps the first position for each file and uses its most recent live revision.
  *
  * @example
  * const store = new CssStore()
@@ -95,10 +108,11 @@ export interface VanillaExtractBunOptions {
  * const response = injectCriticalCss('<head></head>', store.css())
  */
 export class CssStore {
-  private readonly entries = new Map<string, { styles: StyleSheet[]; sourcemap: boolean }>()
+  private readonly entries = new Map<string, { styles: StyleSheet[]; sourcemap: boolean; revision: number }>()
+  private revision = 0
   /** Replace the complete dependency set after a successful runtime evaluation. */
   set(path: string, styles: StyleSheet[], sourcemap: boolean) {
-    this.entries.set(path, { styles, sourcemap })
+    this.entries.set(path, { styles, sourcemap, revision: ++this.revision })
   }
   /** Forget the collected CSS. Bun still owns its module cache. */
   clear() {
@@ -116,15 +130,23 @@ export class CssStore {
   /** Combine the registered sheets in insertion order and adjust the source map offsets. */
   css() {
     const styles = new Map<string, StyleSheet>()
+    const revisions = new Map<string, number>()
     let sourcemap = false
     for (const entry of this.entries.values()) {
       sourcemap ||= entry.sourcemap
-      for (const sheet of entry.styles) styles.set(sheet.file, sheet)
+      for (const sheet of entry.styles) {
+        if ((revisions.get(sheet.file) ?? 0) > entry.revision) continue
+        revisions.set(sheet.file, entry.revision)
+        styles.set(sheet.file, sheet)
+      }
     }
     return stylesheetText([...styles.values()], sourcemap)
   }
 }
-const shared = new CssStore()
+// A hot reload can import this module again while Bun still calls the original preload.
+const storeKey = Symbol.for('@earthlings/vanilla-extract-plugin-bun/default-store')
+const runtimeHost: typeof globalThis & { [storeKey]?: CssStore } = globalThis
+const shared = watching() ? (runtimeHost[storeKey] ??= new CssStore()) : new CssStore()
 /** Clear the default runtime store. Instances with an explicit store remain independent. */
 export const clearCss = () => shared.clear()
 /** Remove one absolute entry path from the default runtime store. */
@@ -156,7 +178,7 @@ type PluginBuilderWithDispose = PluginBuilder & { onDispose?: (callback: () => v
 /** A Bun registration whose caller can explicitly release long-lived resources. */
 export interface VanillaExtractPlugin extends BunPlugin {
   /** Release internal runtime and HTML route resources. The caller retains its CSS store and any supplied pool. */
-  dispose(): void
+  dispose(this: void): void
 }
 
 /**
@@ -176,11 +198,11 @@ export interface VanillaExtractPlugin extends BunPlugin {
  */
 export function vanillaExtractBunPlugin(options: VanillaExtractBunOptions = {}): VanillaExtractPlugin {
   const store = options.store ?? shared
-  const runtimes = new Set<WorkerPool>()
+  const runtimes = new Set<() => void>()
   const servers = new Set<() => void>()
   return {
     dispose() {
-      for (const pool of runtimes) pool.terminate()
+      for (const stop of runtimes) stop()
       runtimes.clear()
       for (const stop of servers) stop()
       servers.clear()
@@ -211,7 +233,7 @@ export function vanillaExtractBunPlugin(options: VanillaExtractBunOptions = {}):
           options.development ??
           config.development ??
           ((!bundling || serving) && process.env.NODE_ENV !== 'production'),
-        resolution,
+        resolution: options.resolution ?? resolution,
         rootPath,
         ...(options.aliases && { aliases: options.aliases }),
         identOption: options.identOption ?? (short ? 'short' : 'debug'),
@@ -223,6 +245,7 @@ export function vanillaExtractBunPlugin(options: VanillaExtractBunOptions = {}):
       let sources: ReturnType<typeof normalizeFiles> | undefined
       // Bun caches the loaded module for each build. Only coalesce concurrent requests here.
       const cache = new CompilationCache<CompileResult>(false)
+      const checks = options.session && bundling && !serving ? new InputChecks() : undefined
       const styles = new StyleRegistry(rootPath, defaults.sourcemap)
       // Bun 1.4 removes duplicate CSS imports, but only newer linkers remove duplicate rules across files.
       const shareGlobals =
@@ -275,16 +298,29 @@ export function vanillaExtractBunPlugin(options: VanillaExtractBunOptions = {}):
           filePath,
           packageName,
           discoverPackages: options.packageName === undefined,
+          ...(options.nativeAddon && { nativeAddon: resolve(options.nativeAddon) }),
+          ...((graph || (!bundling && watching())) && { observe: true }),
           ...(files && { files: await (sources ??= normalizeFiles(files)) }),
         }
       }
 
       const loadStyle = async (path: string) => {
-        const result = await cache.getOrCompile(path, async () => {
-          const input = await compileOptions(path)
-          return (pool ??= new WorkerPool()).compile(shareGlobals ? { ...input, shareGlobals } : input)
-        })
-        const imports = styles.registerEntry(path, result.styles)
+        const result = await cache
+          .getOrCompile(path, async () => {
+            const input = await compileOptions(path)
+            const payload = {
+              ...input,
+              ...(shareGlobals && { shareGlobals }),
+              ...(options.isolated && { isolated: true }),
+            }
+            if (options.session) return options.session.compile(payload, options.revision, checks)
+            return (pool ??= new WorkerPool()).compile(payload)
+          })
+          .catch((error: unknown) => {
+            if (error instanceof CompilationError) graph?.track(path, error.watchFiles, true)
+            throw error
+          })
+        const imports = options.revision ? [] : styles.registerEntry(path, result.styles)
         const contents =
           renderModule(result.module, imports, serving ? [] : dependencies(path, result.watchFiles)) +
           (serving ? '\nimport.meta.hot.accept();' : '')
@@ -292,36 +328,53 @@ export function vanillaExtractBunPlugin(options: VanillaExtractBunOptions = {}):
         return contents
       }
       graph?.setup(build, loadStyle)
-      build.onLoad({ filter: CSS_TS_FILTER, namespace: 'file' }, async ({ path, loader }) => {
-        if (!isScriptLoader(loader)) return
-        if (bundling) return { contents: await loadStyle(path), loader: 'js' }
-        try {
-          const input = await compileOptions(path)
-          if (!pool) {
-            pool = new WorkerPool()
-            runtimes.add(pool)
+      if (bundling) {
+        build.onLoad({ filter: CSS_TS_FILTER, namespace: 'file' }, async ({ path, loader }) => {
+          if (!isScriptLoader(loader)) return
+          return { contents: await loadStyle(path), loader: 'js' }
+        })
+        styles.setup(build)
+        return
+      }
+      let closed = false
+      const detach = attachRuntime(
+        build,
+        async (path) => {
+          try {
+            await trackRuntime([path])
+            const input = await compileOptions(path)
+            // Bun retains preload callbacks but replaces the module registry on hot reload.
+            // Resolve the evaluator in the same registry as the incoming style and its adapter.
+            const { compileDev } = await import('./compiler')
+            if (closed) return
+            const result = await compileDev((pool ??= new WorkerPool()), input)
+            if (closed) return
+            store.set(path, result.styles, defaults.sourcemap)
+            if (!options.hmr) return { exports: result.exports, loader: 'object' }
+            const relativePath = (file: string) => normalizePath(relative(rootPath, file))
+            const deps = result.watchFiles
+              .filter((file) => file !== path && CSS_TS_FILTER.test(file))
+              .map(relativePath)
+            const contents = generateHmrModule(
+              relativePath(path),
+              result.exports,
+              result.css,
+              result.collector,
+              deps,
+            )
+            return { contents, loader: 'js' }
+          } catch (error) {
+            if (!closed) store.delete(path)
+            if (error instanceof CompilationError) await trackRuntime(error.watchFiles)
+            throw error
           }
-          const result = await compileDev(pool, input)
-          store.set(path, result.styles, defaults.sourcemap)
-          if (!options.hmr) return { exports: result.exports, loader: 'object' }
-          const relativePath = (file: string) => normalizePath(relative(rootPath, file))
-          const deps = result.watchFiles
-            .filter((file) => file !== path && CSS_TS_FILTER.test(file))
-            .map(relativePath)
-          const contents = generateHmrModule(
-            relativePath(path),
-            result.exports,
-            result.css,
-            result.collector,
-            deps,
-          )
-          return { contents, loader: 'js' }
-        } catch (error) {
-          store.delete(path)
-          throw error
-        }
-      })
-      if (bundling) styles.setup(build)
+        },
+        () => {
+          closed = true
+          if (!options.pool) pool?.terminate()
+        },
+      )
+      runtimes.add(detach)
     },
   }
 }

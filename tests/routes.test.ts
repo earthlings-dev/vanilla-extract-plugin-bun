@@ -64,7 +64,7 @@ test('shared CSS loads once and routes select their own emitted assets', async (
   }
 })
 
-// The compiler map is available on both releases. The canary can also compose it through the final CSS build.
+// The compiler map is available on both releases. Bun 1.5 also composes the final CSS map.
 test.each(['short', 'debug'] as const)('maps %s classes to source declarations', async (identOption) => {
   const entry = resolve(import.meta.dir, 'fixtures/locations.css.ts')
   const input = {
@@ -96,6 +96,9 @@ export const sizes=styleVariants({small:{width:'8px'},large:{width:'32px'}})`,
     const emitted = result.outputs.find((o) => o.path.endsWith('.css.map'))
     if (Bun.semver.satisfies(Bun.version, '>=1.5.0-canary.1')) expect(emitted).toBeDefined()
     const maps = [Buffer.from(map, 'base64').toString()]
+    const original = new SourceMap(JSON.parse(maps[0] ?? '') as ConstructorParameters<typeof SourceMap>[0])
+    expect(original.payload.sourcesContent).toContain(input.files[entry] ?? '')
+    expect(original.findEntry(0, 0)).toMatchObject({ originalLine: 2, originalColumn: 26 })
     if (emitted) maps.push(await emitted.text())
     for (const text of maps) {
       const payload = JSON.parse(text) as ConstructorParameters<typeof SourceMap>[0]

@@ -21,6 +21,7 @@ flowchart TD
   Bundled -->|Build| Registry["Virtual CSS and ESM"]
   Bundled -->|Library| Static["Standalone ESM and styles.css"]
   Bundled -->|Intermediate| Portable["Encoded imports"]
+  Bundled -->|Application| Pair["Checked style session and public route links"]
 ```
 
 ## Constraints
@@ -144,6 +145,10 @@ Bun resolves virtual imports while linking JavaScript. The compiler's input URLs
 Design systems can publish JavaScript and CSS independently of the plugin. Rendering the serializer's declaration and factory sections preserves module semantics without a regular expression that removes imports. Parallel compilation may finish out of order, so collect results in explicit entry order and emit each shared sheet once. Validate output containment before writing. Bun bytecode is opt-in and requires a compatible consumer runtime.
 
 ## Watch, cache, and HMR decisions
+
+The optional [style session](applications.md) caches a result for one physical entry with a configuration identity and worker input hashes. The ordinary plugin retains its pending-only policy. A coordinated build rejects source drift after compiling the server. Reusing a result assumes deterministic style evaluation. Recreate a session after changing implicit environment values or package resolution rules.
+
+The browser needs both the last working stylesheet and a chance to repair a failed new import. Failed jobs report attempted paths independently of their CSS. The development graph subscribes to those paths without publishing a partial stylesheet. A successful job replaces the subscriptions.
 
 A pending compile belongs to the request that started it. A later invalidation prevents its result from populating a newer cache slot. A retained disk cache can hash all resolved inputs, but file contents alone cannot identify a virtual overlay or a different configuration. The live plugin coalesces pending jobs without retaining a disk snapshot for every load.
 

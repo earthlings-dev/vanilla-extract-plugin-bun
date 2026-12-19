@@ -13,6 +13,7 @@ import { evaluateInMainThread } from './evaluate'
 import type { Evaluation } from './evaluateModule'
 import { normalizePath } from './fileScope'
 import { renderModule } from './moduleSerializer'
+import { trackRuntime } from './runtimeLoader'
 import { serializeCss } from './serialize'
 import { renderStyles, type StyleSheet, stylesheetText } from './sourceMap'
 import type { BundlePayload, BundleResult } from './worker'
@@ -48,13 +49,14 @@ export interface ProdCompileResult extends Dependencies {
  */
 export async function compileDev(pool: WorkerPool, options: CompileOptions): Promise<DevCompileResult> {
   const { identOption = 'debug' } = options
-  const { bundledCode, sourceLineMaps, watchFiles } = await pool.bundle({
+  const { bundledCode, sourceLineMaps, watchFiles, contents } = await pool.bundle({
     development: true,
     ...options,
     identOption,
   })
+  if (options.observe) await trackRuntime(watchFiles)
   const { collector, exports } = await evaluateInMainThread(bundledCode, identOption)
-  const styles = renderStyles(collector, options.rootPath, options.sourcemap)
+  const styles = renderStyles(collector, options.rootPath, options.sourcemap, false, contents)
   const css = stylesheetText(styles, options.sourcemap)
   return { exports, collector, css, styles, sourceLineMaps, watchFiles }
 }

@@ -16,7 +16,7 @@ Bun checks types, runs the linter, and formats this project. The controls live i
 | Format the project                   | `bun run format`                                      | Run `bun fmt` and write the supported files.        |
 | Inspect formatter coverage           | `bun fmt --doctor`                                    | Show which formatters handle project files.         |
 
-Bun `1.4.5` supports the project type check and formatter. Use a canary with the native linter for `bun lint`. There is no recursive `lint` script in `package.json`. Invoke the native command directly.
+Bun `1.4.5` supports the project type check and formatter. Bun `1.5.0` also includes the native linter. Invoke `bun lint` directly.
 
 ### Selecting the lint runtime for tests
 
@@ -26,7 +26,7 @@ The local rule tests use `process.execPath` unless `BUN_LINT` identifies another
 BUN_LINT="$(command -v bun)" bun-1.4.5 test
 ```
 
-In this example `bun` resolves to the lint-capable canary and `bun-1.4.5` represents your stable executable. A development machine needs both only when reproducing the two-version matrix.
+In this example `bun` resolves to `1.5.0` or a lint-capable canary and `bun-1.4.5` represents the compatibility runtime. A development machine needs both only when reproducing the two-version matrix.
 
 ## Design principles
 
@@ -50,17 +50,21 @@ The type checker owns assignability, nullability, and the public TypeScript surf
 
 ### Core JavaScript and TypeScript
 
-The tested canary reported the following enabled native families with `bun lint --doctor`. Recheck the inventory when upgrading Bun. Rule names in a config dump can include disabled entries.
+Bun `1.5.0` reported the following enabled native families with `bun lint --doctor`. Recheck the inventory when upgrading Bun. Rule names in a config dump can include disabled entries.
 
-| Native family          | Enabled | What it checks here                                                      |
-| ---------------------- | ------: | ------------------------------------------------------------------------ |
-| ESLint-compatible core |      49 | Control flow, declarations, assignments, and expression correctness      |
-| `@typescript-eslint`   |      42 | Type-sensitive calls, promises, unsafe operations, and TypeScript syntax |
-| `bun:test`             |       6 | Test registration, focused cases, and assertion usage                    |
-| `import`               |       1 | Restricted paths between worker and host modules                         |
-| React                  |       1 | JSX usage in supported source                                            |
+| Native family          | Enabled | What it checks here                                                                |
+| ---------------------- | ------: | ---------------------------------------------------------------------------------- |
+| ESLint-compatible core |      55 | Control flow, exception causes, cleanup, and numerical precision                   |
+| `@typescript-eslint`   |      51 | Unsafe values and calls, promises, nullability, type imports, and enum comparisons |
+| `bun:test`             |       8 | Focused cases, duplicate titles, and unobserved assertions                         |
+| `import`               |       4 | Cycles, self-imports, empty import blocks, and restricted paths                    |
+| Oxc                    |      10 | Comparisons, bitwise operations, missing throws, and accumulating spreads          |
+| Unicorn                |       5 | Listener cleanup, request options, shared mutable references, and imports          |
+| Promise                |       4 | Invalid arity, repeated settlement, and cleanup returns                            |
+| Bun                    |       2 | Native addon loading and JSX nesting                                               |
+| React                  |       2 | JSX usage and duplicate properties                                                 |
 
-The local plugin contributes seven additional JavaScript rules. The native family names do not require installing the old ESLint plugin packages.
+The local plugin contributes seven additional JavaScript rules. The checks cover the same risks as the Solid build tooling where they apply to this plugin. Type-aware rules catch ignored failures, unhandled promises, and values crossing untyped boundaries. Numerical and control-flow rules catch invalid comparisons and precision loss. The public entry graph test independently checks that production cannot import Vite, Rolldown, or the comparison integrations. The native family names do not require installing the old ESLint plugin packages.
 
 ### Strict compiler settings
 

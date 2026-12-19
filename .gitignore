@@ -5,6 +5,8 @@ web_modules/
 bower_components
 
 # Output / Build
+native/target/
+native/*.node
 out
 dist
 build/Release

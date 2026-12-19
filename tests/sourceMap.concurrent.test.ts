@@ -301,6 +301,14 @@ describe('extractSourceMappings', () => {
     expect(cleanCss).toContain('font-family: "A  B"')
   })
 
+  test('keeps quoted markers and ignores comments from other render passes', () => {
+    const css = `.box { content: 'a /* ve:0:42 */ b'; --x: "/* current:0:7 */"; }`
+    expect(extractSourceMappings(css)).toEqual({ cleanCss: css, mappings: [] })
+    const mapped = extractSourceMappings('/* current:0:2:13 */ ' + css, 'current')
+    expect(mapped.cleanCss).toBe(css)
+    expect(mapped.mappings).toEqual([{ cssLine: 0, sourceLine: 2, sourceIndex: 0, sourceColumn: 13 }])
+  })
+
   /** Empty lines in the CSS are skipped during marker scanning but still count toward line numbering. */
   test('handles empty lines', () => {
     const css = '\n/* ve:0:1 */ .a { }\n\n'

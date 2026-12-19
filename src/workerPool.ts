@@ -38,11 +38,13 @@ interface Task {
 
 /** A failed compilation keeps its entry path, original stack, and any per-input build diagnostics returned by the child. */
 export class CompilationError extends Error {
+  readonly watchFiles: string[]
   readonly buildLogs?: SerializedBuildLog[]
   readonly filePath: string
 
   constructor(payload: WorkerErrorPayload) {
     super(payload.message)
+    this.watchFiles = payload.watchFiles ?? [payload.filePath]
     this.name = payload.name
     if (payload.stack) this.stack = payload.stack
     this.filePath = payload.filePath
@@ -77,8 +79,26 @@ export class WorkerPool {
   private readonly pending = new Map<WorkerProcess, Task>()
   private readonly queue: Task[] = []
   private terminated = false
+  private started = 0
+  private peak = 0
+  private readonly memory = new Map<WorkerProcess, number>()
+  /** Track process creation and the highest simultaneous workload. */
+  get stats() {
+    return {
+      started: this.started,
+      peak: this.peak,
+      active: this.pending.size,
+      queued: this.queue.length,
+      idle: this.idle.length,
+      workerBytes: [...this.memory.values()].reduce((sum, n) => sum + n, 0),
+    }
+  }
 
-  constructor(private readonly size: number = navigator.hardwareConcurrency) {
+  // Each slot represents an entire Bun process. Leave larger pools to callers with a measured budget.
+  constructor(
+    private readonly size: number = Math.min(4, navigator.hardwareConcurrency),
+    private readonly measure = false,
+  ) {
     if (!Number.isSafeInteger(size) || size < 1)
       throw new RangeError('Worker pool size must be a positive integer')
   }
@@ -117,6 +137,7 @@ export class WorkerPool {
     for (const proc of this.idle) proc.kill()
     this.idle.length = 0
     this.pending.clear()
+    this.memory.clear()
     this.queue.length = 0
     debug('pool terminated')
   }
@@ -149,6 +170,7 @@ export class WorkerPool {
         proc ??= this.spawnProc()
         proc.ref()
         this.pending.set(proc, task)
+        this.peak = Math.max(this.peak, this.pending.size)
         debug(
           'dispatch',
           task.request.type,
@@ -158,7 +180,11 @@ export class WorkerPool {
           'queued',
           this.queue.length,
         )
-        proc.send(task.request)
+        proc.send(
+          this.measure
+            ? { ...task.request, payload: { ...task.request.payload, measure: true } }
+            : task.request,
+        )
       } catch (error) {
         if (proc) {
           this.pending.delete(proc)
@@ -177,6 +203,7 @@ export class WorkerPool {
 
   /** Remove the dead child before draining the queue so its slot becomes available immediately. */
   private handleExit(proc: WorkerProcess, exitCode: number | null, error?: Error) {
+    this.memory.delete(proc)
     if (this.terminated) return
     const index = this.idle.indexOf(proc)
     if (index !== -1) this.idle.splice(index, 1)
@@ -194,6 +221,7 @@ export class WorkerPool {
   }
 
   private handleMessage(proc: WorkerProcess, response: WorkerMessage) {
+    if (response.ok && response.rss && !this.terminated) this.memory.set(proc, response.rss)
     const task = this.pending.get(proc)
     if (!task) return
     this.pending.delete(proc)
@@ -214,6 +242,7 @@ export class WorkerPool {
 
   /** Use the parent's executable so workers use the same Bun revision even when PATH selects another one. */
   private spawnProc(): WorkerProcess {
+    this.started++
     const proc: WorkerProcess = Bun.spawn([process.execPath, 'run', workerPath], {
       stdio: ['ignore', 'ignore', 'ignore'],
       ipc: (message: WorkerMessage) => this.handleMessage(proc, message),

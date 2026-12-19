@@ -39,6 +39,78 @@ typeAware = true
 plugins = ["./src/eslint-plugin.ts"]
 
 [lint.rules]
+no-loss-of-precision = "error"
+no-self-compare = "error"
+no-sparse-arrays = "error"
+no-async-promise-executor = "error"
+no-promise-executor-return = "error"
+no-unsafe-finally = "error"
+preserve-caught-error = "error"
+no-unsafe-optional-chaining = ["error", { disallowArithmeticOperators = true }]
+array-callback-return = "error"
+radix = "error"
+no-debugger = "error"
+no-eval = "error"
+no-new-func = "error"
+no-extend-native = "error"
+"@typescript-eslint/ban-ts-comment" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-unsafe-argument" = "error"
+"@typescript-eslint/no-unsafe-assignment" = "error"
+"@typescript-eslint/no-unsafe-call" = "error"
+"@typescript-eslint/no-unsafe-member-access" = "error"
+"@typescript-eslint/no-unsafe-return" = "error"
+"@typescript-eslint/no-unsafe-function-type" = "error"
+"@typescript-eslint/no-unsafe-enum-comparison" = "error"
+"@typescript-eslint/no-non-null-assertion" = "error"
+"@typescript-eslint/no-duplicate-type-constituents" = "error"
+"@typescript-eslint/no-redundant-type-constituents" = "error"
+"@typescript-eslint/no-misused-spread" = "error"
+"@typescript-eslint/no-array-delete" = "error"
+"@typescript-eslint/no-for-in-array" = "error"
+"@typescript-eslint/prefer-readonly" = "error"
+"@typescript-eslint/await-thenable" = "error"
+"@typescript-eslint/no-floating-promises" = "error"
+"@typescript-eslint/no-misused-promises" = "error"
+"@typescript-eslint/only-throw-error" = "error"
+"@typescript-eslint/prefer-promise-reject-errors" = "error"
+"@typescript-eslint/return-await" = ["error", "in-try-catch"]
+"@typescript-eslint/use-unknown-in-catch-callback-variable" = "error"
+"@typescript-eslint/no-unsafe-unary-minus" = "error"
+"@typescript-eslint/no-implied-eval" = "error"
+"@typescript-eslint/consistent-type-imports" = ["error", { fixStyle = "inline-type-imports" }]
+"@typescript-eslint/consistent-type-exports" = "error"
+"@typescript-eslint/no-import-type-side-effects" = "error"
+"promise/no-multiple-resolved" = "error"
+"promise/no-new-statics" = "error"
+"promise/no-return-in-finally" = "error"
+"promise/valid-params" = "error"
+"import/no-self-import" = "error"
+"import/no-empty-named-blocks" = "error"
+"import/no-cycle" = "error"
+"oxc/bad-comparison-sequence" = "error"
+"oxc/bad-min-max-func" = "error"
+"oxc/bad-bitwise-operator" = "error"
+"oxc/bad-object-literal-comparison" = "error"
+"oxc/const-comparisons" = "error"
+"oxc/erasing-op" = "error"
+"oxc/misrefactored-assign-op" = "error"
+"oxc/number-arg-out-of-range" = "error"
+"oxc/missing-throw" = "error"
+"oxc/no-accumulating-spread" = "error"
+"unicorn/prefer-node-protocol" = "error"
+"unicorn/no-array-fill-with-reference-type" = "error"
+"unicorn/no-invalid-fetch-options" = "error"
+"unicorn/no-invalid-remove-event-listener" = "error"
+"unicorn/no-abusive-eslint-disable" = "error"
+"bun/no-eager-native-addon" = "error"
+"bun/jsx-no-forbidden-nesting" = "error"
+"react/jsx-no-duplicate-props" = "error"
+"bun:test/no-focused-tests" = "error"
+"bun:test/no-identical-title" = "error"
+"bun:test/valid-expect" = "error"
+"bun:test/valid-expect-in-promise" = "error"
+"bun:test/warn-todo" = "error"
 "import/no-restricted-paths" = [
   "error",
   { zones = [
@@ -67,12 +139,16 @@ randomize = true
 rerunEach = 3
 concurrentTestGlob = "**/*.concurrent.test.ts"
 coverage = true
-coverageSkipTestFiles = false
+coverageSkipTestFiles = true
 coverageThreshold = { line = 0.9, function = 0.9, statement = 0.9 }
 coverageReporter = ["text", "lcov"]
 coverageIgnoreSourceMaps = false
 coverageDir = "cov"
 coveragePathIgnorePatterns = [
+  "tests/**",
+  "integration/**",
+  "blob:*",
+  "vendor/**",
   "*.config.js",
   "*.config.cjs",
   "*.config.mjs",

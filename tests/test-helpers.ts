@@ -127,7 +127,7 @@ export function getHandler(handlers: CapturedHandler[], index: number): Captured
  * @param prefix - Descriptive prefix (e.g. `'plugin-test'`, `'precompile-test'`).
  */
 export function uniqueOutdir(prefix: string): string {
-  return join(import.meta.dir, `.tmp-${prefix}-${crypto.randomUUID().slice(0, 8)}`)
+  return join(import.meta.dir, `.tmp-${process.pid}-${prefix}-${crypto.randomUUID().slice(0, 8)}`)
 }
 
 /**

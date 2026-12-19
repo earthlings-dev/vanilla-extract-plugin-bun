@@ -22,6 +22,8 @@ import { normalizePath } from './fileScope'
 const VLQ_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 /** Map one generated line to a declaration. All indices and line numbers start at zero. */
 export interface CssRuleMapping {
+  cssColumn?: number
+  sourceColumn?: number
   cssLine: number
   sourceIndex: number
   sourceLine: number
@@ -37,7 +39,7 @@ export interface CssSourceMap {
 /**
  * Sort by generated line and encode source positions as signed deltas from the previous segment.
  * Semicolons preserve generated lines without mappings. Segments on the same line use commas.
- * The compiler tracks declaration lines, so both column fields start at zero.
+ * Generated columns reset on each line. Original columns carry across lines.
  *
  * @param cssText Rendered CSS after removal of the temporary comments.
  * @param ruleMappings Locations in that CSS and the corresponding original rules.
@@ -51,17 +53,30 @@ export function generateCssSourceMap(
   outputFile: string,
 ): CssSourceMap {
   const cssLineCount = cssText.split('\n').length
-  const sorted = [...ruleMappings].sort((a, b) => a.cssLine - b.cssLine)
+  const sorted = [...ruleMappings].sort(
+    (a, b) => a.cssLine - b.cssLine || (a.cssColumn ?? 0) - (b.cssColumn ?? 0),
+  )
+  let previousColumn = 0
   let prevSourceIndex = 0
   let prevSourceLine = 0
   let mappingIdx = 0
   const lineStrings: string[] = []
   for (let line = 0; line < cssLineCount; line++) {
     const segments: string[] = []
+    let generated = 0
     while (mappingIdx < sorted.length) {
       const m = sorted[mappingIdx]
       if (m?.cssLine !== line) break
-      segments.push(encodeSegment(0, m.sourceIndex - prevSourceIndex, m.sourceLine - prevSourceLine, 0))
+      segments.push(
+        encodeSegment(
+          (m.cssColumn ?? 0) - generated,
+          m.sourceIndex - prevSourceIndex,
+          m.sourceLine - prevSourceLine,
+          (m.sourceColumn ?? 0) - previousColumn,
+        ),
+      )
+      generated = m.cssColumn ?? 0
+      previousColumn = m.sourceColumn ?? 0
       prevSourceIndex = m.sourceIndex
       prevSourceLine = m.sourceLine
       mappingIdx++
@@ -97,12 +112,12 @@ function encodeVLQ(value: number): string {
 }
 /** The two decimal fields identify the input file and the declaration line. */
 export const SOURCE_MARKER_RE = /\/\* ve:(\d+):(\d+) \*\//g
-const SOURCE_MARKER_WITH_SPACE_RE = /\/\* ve:\d+:\d+ \*\/ ?/g
 /** A selector-bearing rule can receive a location marker. Some declarations, such as font faces, have no selector. */
 export interface CssEntry {
   css: Record<string, unknown> & { selector?: string }
   fileScope: { filePath: string; packageName?: string }
   sourceLine?: number
+  sourceColumn?: number
 }
 /** Embed a map as a CSS comment. The base64 payload keeps the sheet self-contained during virtual loading. */
 export function appendInlineSourceMap(css: string, sourceMap: CssSourceMap): string {
@@ -114,28 +129,39 @@ export function appendInlineSourceMap(css: string, sourceMap: CssSourceMap): str
  * Collect every marker on each line, including multiple markers after rule merging.
  * Remove only the marker and its separator. Whitespace inside CSS values can be significant.
  */
-export function extractSourceMappings(cssText: string): {
+export function extractSourceMappings(
+  cssText: string,
+  prefix = 've',
+): {
   cleanCss: string
   mappings: CssRuleMapping[]
 } {
-  const lines = cssText.split('\n')
-  SOURCE_MARKER_RE.lastIndex = 0
-  const mappings: CssRuleMapping[] = lines.flatMap((line, i) => {
-    if (!line) return []
-    return [...line.matchAll(SOURCE_MARKER_RE)].flatMap((m) => {
-      const sourceIdx = m[1]
-      const srcLine = m[2]
-      if (!sourceIdx || !srcLine) return []
-      return [
-        {
-          cssLine: i,
-          sourceIndex: Number.parseInt(sourceIdx, 10),
-          sourceLine: Number.parseInt(srcLine, 10),
-        },
-      ]
+  const mappings: CssRuleMapping[] = []
+  let cleanCss = ''
+  let cursor = 0
+  let line = 0
+  let column = 0
+  // Consume strings, escapes, and whole comments before considering a marker.
+  const tokens = /\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\*[\s\S]*?\*\//g
+  for (const token of cssText.matchAll(tokens)) {
+    const match = /^\/\* (\w+):(\d+):(\d+)(?::(\d+))? \*\/$/.exec(token[0])
+    if (!match || match[1] !== prefix) continue
+    const preceding = cssText.slice(cursor, token.index)
+    cleanCss += preceding
+    const parts = preceding.split('\n')
+    line += parts.length - 1
+    column = parts.length === 1 ? column + preceding.length : (parts.at(-1)?.length ?? 0)
+    mappings.push({
+      cssLine: line,
+      sourceIndex: Number(match[2]),
+      sourceLine: Number(match[3]),
+      ...(column && { cssColumn: column }),
+      ...(match[4] !== undefined && { sourceColumn: Number(match[4]) }),
     })
-  })
-  const cleanCss = cssText.replaceAll(SOURCE_MARKER_WITH_SPACE_RE, '')
+    cursor = token.index + token[0].length
+    if (cssText[cursor] === ' ') cursor++
+  }
+  cleanCss += cssText.slice(cursor)
   return { cleanCss, mappings }
 }
 /**
@@ -145,6 +171,7 @@ export function extractSourceMappings(cssText: string): {
 export function injectSourceMarkers(
   cssEntries: CssEntry[],
   rootPath: string,
+  prefix = 've',
 ): { sources: string[]; sourceSet: Map<string, number> } {
   const sourceSet = new Map<string, number>()
   for (const entry of cssEntries) {
@@ -155,7 +182,7 @@ export function injectSourceMarkers(
     }
     const sourceIndex = sourceSet.get(relPath)
     if (sourceIndex == null) continue
-    const marker = `/* ve:${String(sourceIndex)}:${String(entry.sourceLine)} */`
+    const marker = `/* ${prefix}:${sourceIndex}:${entry.sourceLine}${entry.sourceColumn === undefined ? '' : ':' + String(entry.sourceColumn)} */`
     if (entry.css.selector) {
       entry.css.selector = `${marker} ${entry.css.selector}`
     }
@@ -165,6 +192,7 @@ export function injectSourceMarkers(
 
 /** One rendered file scope. Its mappings refer to the sheet's own text before concatenation. */
 export interface StyleSheet {
+  source?: string
   file: string
   css: string
   mappings: CssRuleMapping[]
@@ -196,6 +224,7 @@ export function renderStyles(
   rootPath: string,
   sourcemap = false,
   shareGlobals = false,
+  contents?: Record<string, string>,
 ): StyleSheet[] {
   const sheets: StyleSheet[] = []
   const localClassNames = [...collector.localClassNames]
@@ -206,13 +235,20 @@ export function renderStyles(
       const fileScope = parseFileScope(key)
       const file = normalizePath(relative(rootPath, resolve(rootPath, fileScope.filePath)))
       const cssObjs = sourcemap ? rules.map((rule) => ({ ...rule })) : rules
+      const prefix = sourcemap ? 've' + crypto.randomUUID().replaceAll('-', '') : ''
       if (sourcemap) {
         const entries = cssObjs.map((css, i) => {
           const rule = rules[i]
           const sourceLine = rule && collector.sourceLines.get(rule)
-          return { css, fileScope, ...(sourceLine !== undefined && { sourceLine }) }
+          const sourceColumn = rule && collector.sourceColumns.get(rule)
+          return {
+            css,
+            fileScope,
+            ...(sourceLine !== undefined && { sourceLine }),
+            ...(sourceColumn !== undefined && { sourceColumn }),
+          }
         })
-        injectSourceMarkers(entries, rootPath)
+        injectSourceMarkers(entries, rootPath, prefix)
       }
       const parts = transformCss({
         localClassNames,
@@ -221,10 +257,12 @@ export function renderStyles(
       })
       const text = parts.join('\n')
       const { cleanCss: css, mappings } = sourcemap
-        ? extractSourceMappings(text)
+        ? extractSourceMappings(text, prefix)
         : { cleanCss: text, mappings: [] }
       if (css) {
         const sheet: StyleSheet = { file, css, mappings }
+        const source = contents?.[resolve(rootPath, file)]
+        if (source !== undefined) sheet.source = source
         if (shareGlobals && !sourcemap) sheet.globalRules = globalRuleRanges(rules, parts)
         sheets.push(sheet)
       }
@@ -247,5 +285,8 @@ export function stylesheetText(sheets: StyleSheet[], sourcemap = false) {
     offset += sheet.css.split('\n').length
     return sheet.file
   })
-  return appendInlineSourceMap(css, generateCssSourceMap(css, mappings, sources, 'styles.css'))
+  const map = generateCssSourceMap(css, mappings, sources, 'styles.css')
+  if (sheets.some((sheet) => sheet.source !== undefined))
+    map.sourcesContent = sheets.map((sheet) => sheet.source ?? null)
+  return appendInlineSourceMap(css, map)
 }

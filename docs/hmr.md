@@ -4,13 +4,22 @@
 
 Start by identifying the host. The same `.css.ts` import can feed Bun's static module graph, an HTML route, or a server-side runtime import. Each host sees a different kind of update.
 
-| Host                            | Change signal                            | CSS destination             | Scope of the guarantee                           |
-| ------------------------------- | ---------------------------------------- | --------------------------- | ------------------------------------------------ |
-| `Bun.build`                     | Build invocation                         | Emitted CSS                 | The outer graph contains the inner dependencies. |
-| Bun HTML development server     | Filesystem events and the HMR connection | Browser stylesheet          | A successful update can preserve page state.     |
-| `Bun.plugin`                    | A runtime import or reevaluation         | `CssStore`                  | The store changes when the runtime loader runs.  |
-| Runtime plugin with `hmr: true` | A host that executes hot callbacks       | Generated module's hot data | Callbacks update module-local records.           |
-| `bun --watch` on a server entry | Process restart                          | New process state           | Recreate registrations and stores on startup.    |
+| Host                            | Change signal                            | CSS destination             | Scope of the guarantee                                |
+| ------------------------------- | ---------------------------------------- | --------------------------- | ----------------------------------------------------- |
+| `Bun.build`                     | Build invocation                         | Emitted CSS                 | The outer graph contains the inner dependencies.      |
+| Bun HTML development server     | Filesystem events and the HMR connection | Browser stylesheet          | A successful update can preserve page state.          |
+| `Bun.plugin`                    | A runtime import or reevaluation         | `CssStore`                  | The store changes when the runtime loader runs.       |
+| Runtime plugin with `hmr: true` | A host that executes hot callbacks       | Generated module's hot data | Callbacks update module-local records.                |
+| `bun --watch` on a server entry | Process restart                          | New process state           | Recreate registrations and stores on startup.         |
+| `bun --hot` on a server entry   | Physical inputs of live imports          | Current runtime store       | A replacement registration takes over the dispatcher. |
+
+## Runtime dependency tracking
+
+Use [the runtime preload](../README.md#runtime-plugin-and-development-ssr) before the first static import. The plugin registers a file import for the selected entry and each worker input during `--hot` and `--watch`. The suffix distinguishes that request from the live module. The explicit `file` attribute prevents Bun 1.4.5 from executing the stylesheet without its adapter.
+
+The dispatcher retains one current registration. An old owner's disposal cannot terminate a replacement's workers. A caller-supplied pool and store remain under the caller's control. A registration does not evict modules already cached by Bun.
+
+During `--hot` a preload callback can survive the module registry that created it. The loader imports the evaluator on each load so it installs its adapter in the same registry as the incoming stylesheet. The default CSS store stays with the runtime. [The runtime tests](../tests/runtime.test.ts) keep a preload alive and separately replace a dynamic registration. Both paths change the recipe, the theme, a TypeScript token, and a JSON token independently, then invoke the recipe and read the changed CSS after every edit.
 
 ## Production watch mode
 
@@ -83,16 +92,17 @@ flowchart LR
 
 Bun watches real files in the file namespace. The development graph gives a resolved style entry an empty trigger file in a private temporary directory. The loader serves the compiled module for that path. Each successful compilation updates the mapping from resolved inputs to their owning entries.
 
-| Event                     | Graph operation                                            | Observable effect                                                          |
-| ------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Save an entry             | Refresh its trigger                                        | Recompile its style graph.                                                 |
-| Edit a shared token       | Notify every subscribed entry                              | Dependents receive fresh CSS.                                              |
-| Replace a theme import    | Subscribe to the new input and remove unused subscriptions | The old theme no longer drives that entry.                                 |
-| Save invalid syntax       | Retain the last successful graph                           | Bun displays the diagnostic and a later repair can trigger another update. |
-| Remove the browser import | Bun detaches the stylesheet                                | The old rules stop affecting the page.                                     |
-| Dispose the plugin        | Close directory watchers and remove trigger files          | Pending notifications cannot recreate deleted files.                       |
+| Event                            | Graph operation                                            | Observable effect                                       |
+| -------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------- |
+| Save an entry                    | Refresh its trigger                                        | Recompile its style graph.                              |
+| Edit a shared token              | Notify every subscribed entry                              | Dependents receive fresh CSS.                           |
+| Replace a theme import           | Subscribe to the new input and remove unused subscriptions | The old theme no longer drives that entry.              |
+| Save invalid syntax              | Watch the last good graph and failed attempt together      | Fixing only the new dependency triggers the next build. |
+| Introduce a missing local import | Watch candidate paths and the first missing directory      | Creating the missing file retries the import.           |
+| Remove the browser import        | Bun detaches the stylesheet                                | The old rules stop affecting the page.                  |
+| Dispose the plugin               | Close directory watchers and remove trigger files          | Pending notifications cannot recreate deleted files.    |
 
-A directory watcher also observes editors that replace a file by rename. Notifications for the same owner can be combined while an invalidation is pending. The plugin writes only its private trigger files. It never touches the timestamps of application sources to induce a rebuild.
+A directory watcher also observes editors that replace a file by rename. Each directory has a subscription count. Removing the last dependency in a directory closes its watcher without scanning other entries. Notifications for the same owner can be combined while an invalidation is pending. The plugin writes only its private trigger files. It never touches the timestamps of application sources to induce a rebuild.
 
 The browser owns stylesheet attachment. A detached entry can retain a server-side subscription until graph disposal. A normal process exit removes the temporary directory. Forced process termination cannot guarantee cleanup.
 
@@ -192,7 +202,7 @@ import.meta.hot.on('bun:afterUpdate', () => {
 ## Reproduce the browser behavior
 
 ```sh
-bun run test:browser tests/server.browser.ts
+bun run test:chromium tests/server.browser.ts
 ```
 
 The test starts a real HTML server on an ephemeral loopback port. It observes computed styles after direct edits, a JSON edit, a theme import change, an invalid declaration, a repair, and stylesheet removal. The input retains its value across the sequence. The separate runtime tests exercise callback payloads and disposal. See [testing](plugin-testing.md) for setup.

@@ -1,0 +1,54 @@
+name: Plugin behavior
+on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  AGENT: '1'
+jobs:
+  browsers:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.5.0'
+      - run: bun install --frozen-lockfile
+      - run: bun run setup:solid
+      - run: bun --bun run playwright install chromium
+      - run: bun run test:engines
+  compiler:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        bun: ['1.5.0', canary]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ matrix.bun }}
+      - run: bun install --frozen-lockfile
+      - run: bun run setup:solid
+      - run: bun run typecheck
+      - run: bun run typecheck:integration
+      - run: bun lint --max-warnings 0
+      - run: bun run test:consumer
+      - run: bun run check:native
+      - run: bun run test:native
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+      - run: pnpm install --frozen-lockfile
+        working-directory: vendor/vanilla-extract
+      - run: pnpm run build
+        working-directory: vendor/vanilla-extract
+      - run: bun run test:coverage
+      - if: matrix.bun == '1.5.0'
+        run: BUN_LINT="$(command -v bun)" bun x bun@1.4.5 test

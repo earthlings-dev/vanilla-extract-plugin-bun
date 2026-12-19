@@ -1,0 +1,2 @@
+[serve.static]
+plugins = ["../ve.ts", "../solid.ts"]

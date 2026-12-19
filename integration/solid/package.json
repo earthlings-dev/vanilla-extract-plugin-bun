@@ -1,0 +1,12 @@
+{
+  "name": "ve-solid-fixture",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@earthlings/solid-bun-plugin": "github:earthlings-dev/solid-bun-plugin#8acf339",
+    "@solidjs/web": "2.0.5",
+    "@solidjs/router": "2.0.1",
+    "solid-js": "2.0.5",
+    "@types/bun": "1.5.0"
+  }
+}

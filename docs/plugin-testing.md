@@ -17,22 +17,23 @@ randomize = true
 rerunEach = 3
 concurrentTestGlob = "**/*.concurrent.test.ts"
 coverage = true
+coverageSkipTestFiles = true
 coverageThreshold = { line = 0.9, function = 0.9, statement = 0.9 }
 ```
 
-| Setting              | Why it matters                                                                                                                   |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `rerunEach = 3`      | Repeated runs expose leaked adapter state, module-cache assumptions, and temporary directory collisions.                         |
-| `randomize = true`   | Bun selects a seed. Record the reported value and use `bun test --seed <value>` to replay that order.                            |
-| `concurrentTestGlob` | Only the explicitly named concurrent suites opt into shared execution.                                                           |
-| `timeout = 3000`     | A stalled worker should fail quickly. Diagnose the pending operation before increasing the limit.                                |
-| 90% thresholds       | Line, function, and statement thresholds apply to the configured suite, including tests. A focused run can miss global coverage. |
+| Setting              | Why it matters                                                                                                                |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `rerunEach = 3`      | Repeated runs expose leaked adapter state, module-cache assumptions, and temporary directory collisions.                      |
+| `randomize = true`   | Bun selects a seed. Record the reported value and use `bun test --seed <value>` to replay that order.                         |
+| `concurrentTestGlob` | Only the explicitly named concurrent suites opt into shared execution.                                                        |
+| `timeout = 3000`     | A stalled worker should fail quickly. Diagnose the pending operation before increasing the limit.                             |
+| 90% thresholds       | Production coverage excludes tests, fixtures, generated blob URLs, and vendored code. A focused run can miss global coverage. |
 
 ## Preload Scripts
 
 ```text
 bun test
-  ├── tests/preload.ts      Remove abandoned fixture directories
+  ├── tests/preload.ts      Remove only this process’s fixture directories at exit
   ├── tests/happydom.ts     Supply the document for CSS runtime tests
   ├── tests/*.test.ts       Exercise individual modules and integrations
   └── cov/
@@ -42,7 +43,7 @@ bun test
 
 ### `tests/preload.ts`
 
-Clean up `tests/.tmp-*` entries left by interrupted runs. Each test still owns its normal cleanup. Avoid starting another local test run against the same fixture directory while a test is mutating it.
+Each test owns its normal cleanup. A process exit handler removes remaining `.tmp-<pid>-*` fixtures for that process only. Starting a test runner leaves concurrent browser and worker fixtures alone.
 
 ### `tests/happydom.ts`
 
@@ -391,13 +392,13 @@ Tests `@vanilla-extract/sprinkles` through the `sprinkles.css.ts` fixture. Cover
 | Can an edit reach a running page?         | `server.browser.ts`   | Chromium keeps user input through updates, a syntax error, recovery, and stylesheet removal.                                   |
 | Does a real component render correctly?   | `upstream.browser.ts` | Reference images cover standalone pages, server-rendered React, and browser-rendered React.                                    |
 
-The two `.browser.ts` files run under Playwright. They do not contribute to Bun's unit coverage. See [upstream testing](upstream-testing.md) for setup and coverage limits.
+The Playwright tests and explicit WebKit tests share [style edits](../tests/styleEdits.ts), [asset navigation](../tests/routeBrowser.ts), and [Solid deployment behavior](../tests/browser.ts). Browser processes do not contribute to unit coverage. See [upstream testing](upstream-testing.md) for setup and coverage limits.
 
 ### Documentation and packed-package checks
 
 The documentation tests read the fenced examples with Bun's Markdown parser. They compile the HTML quick start and macro example and resolve links against files and heading IDs. These checks catch differences between the instructions a reader copies and the smaller fixtures used by compiler tests.
 
-A release also needs a consumer outside this checkout. Use an empty project with Bun's isolated linker. Package the plugin with `bun pm pack`, copy the archive, `tests/fixtures/consumer.ts`, and `tests/fixtures/shared.css.ts` into that project, and run the following commands there.
+Run `bun run test:consumer` to inspect the package archive, install it in two projects outside this checkout, and type-check and execute their imports. The first uses Bun declarations `1.4.5`. The second uses `1.5.0` and imports the Solid plugin. Both enable `exactOptionalPropertyTypes`. To reproduce a consumer manually, start outside this checkout. Use an empty project with Bun's isolated linker. Package the plugin with `bun pm pack`, copy the archive, `tests/fixtures/consumer.ts`, and `tests/fixtures/shared.css.ts` into that project, and run the following commands there.
 
 ```sh
 bun add ./earthlings-vanilla-extract-plugin-bun-0.1.0.tgz @vanilla-extract/css@1.21.3
@@ -429,13 +430,17 @@ Tests that write to the filesystem follow a consistent pattern:
 
 1. **Creation**: UUID-suffixed paths via `uniqueOutdir(prefix)` or inline `crypto.randomUUID().slice(0, 8)`.
 2. **Cleanup**: `afterEach` or `finally` blocks with `rm(dir, { recursive: true, force: true })`.
-3. **Global cleanup**: `preload.ts` removes any `.tmp-*` survivors from interrupted runs.
+3. **Process cleanup** removes only the current runner's directories at exit.
 
 The UUID suffix is critical because `rerunEach = 3` runs each test three times. Without unique paths, the second and third runs would collide with artifacts from the first.
 
 ## Coverage Approach
 
-The test suite achieves its coverage targets through layered testing:
+Run `bun run test:coverage` for a full suite followed by an independent LCOV inventory check. The second process requires an exact match with all `src/**/*.ts` files and enforces 90% for functions and lines. Bun's test configuration also sets the statement threshold. The reporter includes neither test lines nor evaluated `blob:` sources.
+
+[Lifecycle tests](../tests/lifecycle.test.ts) run the real worker request processor and development graph in process. The IPC and browser suites verify actual delivery separately. [Visitor tests](../tests/rule-visitors.test.ts) run local rules on Oxc syntax trees. Keep the CLI rule tests because they supply Bun's actual scope resolution and fixes.
+
+The test suite covers the following layers.
 
 1. **Unit tests** (concurrent) cover individual module functions with fast, isolated assertions.
 2. **Integration tests** compile real `.css.ts` fixtures through the full pipeline, verifying that modules work together correctly.
@@ -450,7 +455,7 @@ flowchart TD
   Q["What can break?"] -->|Binding identity| AST["Parse the transformed call"]
   Q -->|Runtime values| Live["Import and invoke the function"]
   Q -->|Output assets| Build["Inspect the real Bun build"]
-  Q -->|Rendered selectors| Browser["Compare styles in Chromium"]
+  Q -->|Rendered selectors| Browser["Compare computed styles in Chromium and WebKit"]
   Q -->|Resource lifetime| Crash["Observe failure and the next task"]
 ```
 
@@ -473,4 +478,6 @@ bun typecheck
 bun lint
 ```
 
-Run `bun run test:upstream` and `bun run test:browser` separately. On stable Bun without native lint, pass the path to a lint-capable Bun executable as `BUN_LINT` to run the local rule cases. A skipped lint suite does not establish rule compatibility.
+Run `bun run setup:solid` before checking or testing the Solid application. Run `bun run test:upstream` and `bun run test:browser` separately. On Bun `1.4.5`, pass the path to a lint-capable Bun executable as `BUN_LINT` to run the local rule cases. A skipped lint suite does not establish rule compatibility.
+
+See [packed-package checks](#documentation-and-packed-package-checks) for declaration version coverage, the [application guide](applications.md#try-solid-with-the-plugin) for the browser suite and the [native checks](performance.md#optional-rust-labels) for the optional compiler.

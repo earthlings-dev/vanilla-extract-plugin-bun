@@ -6,15 +6,20 @@ A style module does two jobs. Its top-level calls register rules with vanilla-ex
 
 ## Choose the execution path
 
-| Registration                          | Inner graph       | Evaluation                     | Consumer                                                              |
-| ------------------------------------- | ----------------- | ------------------------------ | --------------------------------------------------------------------- |
-| `Bun.build({ plugins })`              | Worker subprocess | Same child                     | ESM exports and CSS artifacts                                         |
-| HTML route with `[serve.static]`      | Worker subprocess | Same child                     | Browser ESM and Bun-managed CSS                                       |
-| `Bun.plugin(plugin)`                  | Worker subprocess | Serialized queue in the caller | Live exports and a runtime CSS store                                  |
-| `Bun.plugin(plugin)` with `hmr: true` | Worker subprocess | Serialized queue in the caller | Serialized module with explicit hot callbacks and a runtime CSS store |
-| `precompileDesignSystem`              | Bounded pool      | Child that built the entry     | Standalone modules, one stylesheet, and its assets                    |
+| Registration                          | Inner graph       | Evaluation                       | Consumer                                                                      |
+| ------------------------------------- | ----------------- | -------------------------------- | ----------------------------------------------------------------------------- |
+| `Bun.build({ plugins })`              | Worker subprocess | Same child                       | ESM exports and CSS artifacts                                                 |
+| HTML route with `[serve.static]`      | Worker subprocess | Same child                       | Browser ESM and Bun-managed CSS                                               |
+| `Bun.plugin(plugin)`                  | Worker subprocess | Serialized queue in the caller   | Live exports and a runtime CSS store                                          |
+| `Bun.plugin(plugin)` with `hmr: true` | Worker subprocess | Serialized queue in the caller   | Serialized module with explicit hot callbacks and a runtime CSS store         |
+| `precompileDesignSystem`              | Bounded pool      | Child that built the entry       | Standalone modules, one stylesheet, and its assets                            |
+| `buildStyleApplication`               | Shared session    | Child or disposable module graph | Matched browser and server artifacts, route links, and public representations |
 
 Whether Bun bundles a file and whether style code runs in development are separate choices. A development HTML server still needs a browser bundle. A production SSR process can consume live runtime values. Readable identifiers do not change the branch taken by a `NODE_ENV` check.
+
+## Coordinated application builds
+
+An application needs matching class names before it can hydrate a server button. [The application guide](applications.md) follows one entry across both builds. The browser graph determines which styles can be public. The server reuses checked results and fails if it introduces a private stylesheet. The ordinary plugin still delegates CSS linking to the outer build.
 
 ## Pipeline diagrams
 
@@ -104,7 +109,7 @@ CSS imports             └─── same rule ──┼────────
 After deduplication                     blue       →      red   ← wins
 ```
 
-Bun `1.4.5` can remove duplicate CSS imports. The tested `1.5.0` canary can also remove duplicate rules across stylesheets. See [sharing global rules](internals.md#sharing-global-rules) for the conditions under which the plugin introduces CSS imports.
+Bun `1.4.5` can remove duplicate CSS imports. Bun `1.5.0` can also remove duplicate rules across stylesheets. See [sharing global rules](internals.md#sharing-global-rules) for the conditions under which the plugin introduces CSS imports.
 
 Within each graph, the CSS transform sees all class names and compositions. It can mark a composition as used while rewriting selectors. The serializer runs after that step. Running it earlier can remove a class the browser needs to match a selector, even when the final CSS looks correct in isolation.
 
@@ -201,23 +206,28 @@ An idle process is unreferenced so it cannot keep the host alive. Unreferencing 
 
 ## Module map
 
-| File                                       | Responsibility                                                             |
-| ------------------------------------------ | -------------------------------------------------------------------------- |
-| `src/index.ts`                             | Public options, registration, mode selection, stores, and lifecycle        |
-| `src/compiler.ts`                          | Live runtime compilation and portable compiler output                      |
-| `src/workerPool.ts`                        | Lazy subprocesses, request queue, IPC, and shutdown                        |
-| `src/worker.ts`                            | Inner build, transforms, diagnostic translation, and production evaluation |
-| `src/evaluate.ts`, `src/evaluateModule.ts` | Runtime serialization and shared import cleanup                            |
-| `src/fileScope.ts`, `src/utils.ts`         | Input recognition, path normalization, and package lookup                  |
-| `src/debugIds.ts`, `src/ruleLocation.ts`   | Oxc call identification and declaration positions                          |
-| `src/adapter.ts`, `src/sourceMap.ts`       | Rule collection, composition tracking, rendering, and source maps          |
-| `src/moduleSerializer.ts`                  | Export ordering, supported value shapes, and factory imports               |
-| `src/styles.ts`, `src/serialize.ts`        | Live stylesheet resolution and portable CSS encoding                       |
-| `src/cache.ts`                             | In-flight request sharing and optional disk hash validation                |
-| `src/development.ts`, `src/hmr.ts`         | Server dependency tracking and runtime hot handlers                        |
-| `src/criticalCss.ts`, `src/precompile.ts`  | Route extraction, HTML injection, and design system emission               |
-| `src/macros/`                              | Explicit bundle-time token and CSS computations                            |
-| `src/eslint-plugin.ts`, `src/eslint/`      | Seven local rules loaded by Bun's native linter                            |
+| File                                                           | Responsibility                                                             |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `src/index.ts`                                                 | Public options, registration, mode selection, stores, and lifecycle        |
+| `src/runtime.ts`, `src/runtimeLoader.ts`                       | Isolated stores, replaceable registrations, and physical watch imports     |
+| `src/render.ts`, `src/native.ts`                               | Disposable graph evaluation and optional typed label conversion            |
+| `src/application.ts`, `src/session.ts`                         | Paired build settings, input verification, and incremental reuse           |
+| `src/linkStyles.ts`, `src/manifest.ts`                         | Ordered per-scope styles, links, lazy imports, and asset URLs              |
+| `src/compression.ts`, `src/assetResponse.ts`, `src/publish.ts` | Build-time encodings, native HTTP handlers, and staged releases            |
+| `src/compiler.ts`                                              | Live runtime compilation and portable compiler output                      |
+| `src/workerPool.ts`                                            | Lazy subprocesses, request queue, IPC, and shutdown                        |
+| `src/worker.ts`                                                | Inner build, transforms, diagnostic translation, and production evaluation |
+| `src/evaluate.ts`, `src/evaluateModule.ts`                     | Runtime serialization and shared import cleanup                            |
+| `src/fileScope.ts`, `src/utils.ts`                             | Input recognition, path normalization, and package lookup                  |
+| `src/debugIds.ts`, `src/ruleLocation.ts`                       | Oxc call identification and declaration positions                          |
+| `src/adapter.ts`, `src/sourceMap.ts`                           | Rule collection, composition tracking, rendering, and source maps          |
+| `src/moduleSerializer.ts`                                      | Export ordering, supported value shapes, and factory imports               |
+| `src/styles.ts`, `src/serialize.ts`                            | Live stylesheet resolution and portable CSS encoding                       |
+| `src/cache.ts`                                                 | In-flight request sharing and optional disk hash validation                |
+| `src/development.ts`, `src/hmr.ts`                             | Server dependency tracking and runtime hot handlers                        |
+| `src/criticalCss.ts`, `src/precompile.ts`                      | Route extraction, HTML injection, and design system emission               |
+| `src/macros/`                                                  | Explicit bundle-time token and CSS computations                            |
+| `src/eslint-plugin.ts`, `src/eslint/`                          | Seven local rules loaded by Bun's native linter                            |
 
 ## How vanilla-extract works at build time
 

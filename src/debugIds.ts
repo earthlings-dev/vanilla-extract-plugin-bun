@@ -162,6 +162,7 @@ export function addDebugIds(
   while (source.includes(at)) at += '_'
   let cursor = 0
   let line = 0
+  let lineStart = 0
   let mapped = false
   function visit(expression: Expression | null, id?: string): void {
     if (!expression) return
@@ -177,14 +178,16 @@ export function addDebugIds(
             (char === '\r' && source[cursor + 1] !== '\n') ||
             char === '\u2028' ||
             char === '\u2029'
-          )
+          ) {
             line++
+            lineStart = cursor + 1
+          }
         }
         if (sourcemap) {
           mapped = true
           edits.push(
             { offset: expression.callee.start, text: `${at}(${line}, ` },
-            { offset: expression.callee.end, text: ')' },
+            { offset: expression.callee.end, text: `,${expression.start - lineStart})` },
           )
         }
         if (!id || !debug || !acceptsId(expression, name)) return

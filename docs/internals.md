@@ -89,7 +89,7 @@ compile request
 
 ### Scheduling and IPC
 
-The pool validates its size as a positive integer. A new pool has no children. Each dispatch records the request and its promise callbacks, then drains queued requests into available processes. `process.execPath` selects the same Bun executable as the parent.
+The default pool uses up to four logical processors. The pool validates an explicit size as a positive integer. The optional second constructor argument enables worker RSS samples in `pool.stats`. See [performance](performance.md) for the sizing evidence. A new pool has no children. Each dispatch records the request and its promise callbacks, then drains queued requests into available processes. `process.execPath` selects the same Bun executable as the parent.
 
 ```mermaid
 stateDiagram-v2
@@ -256,33 +256,33 @@ Oxc's JavaScript offsets index the original string. Count line breaks before the
 Mapped API call at line 12
         │
         ▼
-  at(12, style) ──► collector.sourceLines[rule] = 12
+  at(12, style, 8) ──► collector records line 12 and column 8
         │
         ▼
-  Clone the rule and prefix its selector with /* ve:0:12 */
+  Prefix the cloned selector with /* <render-id>:0:12:8 */
         │
         ▼
   transformCss ──► locate comment ──► remove comment
         │
         ▼
-  CSS line + source index + source line
+  CSS position + source index + original position
         │
         ▼
   Base64 VLQ segments ──► inline CSS map ──► Bun output map
 ```
 
-The location helper saves the previous line on the active file scope, calls the original function, and restores the previous value even if the call throws. Multiple rules created by one call can therefore point at the same declaration. Mappings store zero-based positions.
+The location helper saves the previous line and column on the active file scope, calls the original function, and restores both even if the call throws. Each render selects its own marker prefix. The scanner consumes whole strings, escapes, and comments to preserve authored values. The worker captures original source text for `sourcesContent` before injecting labels. Multiple rules created by one call can therefore point at the same declaration. Mappings store zero-based positions.
 
-| Stage            | Invariant                                                                                      |
-| ---------------- | ---------------------------------------------------------------------------------------------- |
-| Marker injection | Work on copies. Preserve original rules for subsequent rendering.                              |
-| Transformation   | Keep the collector installed so composition references are recorded.                           |
-| Extraction       | Remove the marker and separator while preserving meaningful whitespace.                        |
-| Map encoding     | Sort by generated line. Encode signed changes from the preceding source index and source line. |
-| Concatenation    | Add the preceding sheets' line counts and remap the source indices.                            |
-| Final output     | Use `inputSourcemaps: true` with an outer source map option on a supporting Bun version.       |
+| Stage            | Invariant                                                                                     |
+| ---------------- | --------------------------------------------------------------------------------------------- |
+| Marker injection | Work on copies. Preserve original rules for subsequent rendering.                             |
+| Transformation   | Keep the collector installed so composition references are recorded.                          |
+| Extraction       | Remove the marker and separator while preserving meaningful whitespace.                       |
+| Map encoding     | Sort by line and column. Reset generated columns on each new line and preserve source deltas. |
+| Concatenation    | Add the preceding sheets' line counts and remap the source indices.                           |
+| Final output     | Use `inputSourcemaps: true` with an outer source map option on a supporting Bun version.      |
 
-The compiler can return an inline map on both supported runtimes. In the tested configuration, Bun `1.4.5` emitted only the JS output map. The `1.5.0` canary also emitted a CSS map. The tests decode the positions for a theme, a style, and variants. Selectorless declarations and indirect calls can lack a source position.
+The compiler can return an inline map on both supported runtimes. In the tested configuration, Bun `1.4.5` emitted only the JS output map. Bun `1.5.0` and its tested canaries also emitted a CSS map. The tests decode the positions for a theme, a style, and variants. Selectorless declarations and indirect calls can lack a source position.
 
 ## Module serialization · `moduleSerializer.ts`
 
@@ -316,7 +316,7 @@ The registry keeps one JavaScript import per contributing file scope. On Bun `1.
 | Local classes or at-rules between shared rules                | Import the intervening block in its original position with its original base directory. | Hoisting a later global above this block could change the winner.                                                 |
 | Mapped styles, development server modules, or runtime imports | Keep the original sheet intact.                                                         | Source lines, replacement lifetimes, and runtime stores belong to the file scope.                                 |
 
-The tested canary handles duplicate rules in its own CSS linker. The plugin uses ordinary per-scope sheets on that path.
+Bun `1.5.0` handles duplicate rules in its own CSS linker. The plugin uses ordinary per-scope sheets on that path.
 
 ### Resolving imports
 
@@ -349,7 +349,7 @@ A promise in `pending` belongs to one generation of work. Calling `invalidate` c
 | Caller disables retention                        | Share concurrent work and drop it after settlement. |
 | Invalidated job finishes after its replacement   | Ignore the late cache write.                        |
 
-The plugin disables retention. Disk hashes alone cannot validate options, virtual sources, or environment values. A separate caller using retention must scope it to a consistent configuration.
+The plugin shares pending requests by default. An explicit [style session](applications.md#rebuild-a-design-system) also retains completed results for matching settings and virtual sources. It validates imported file contents before reuse. Invalidate the session when an input outside that graph changes. Recreate workers after changing ambient environment values.
 
 ## Runtime stores and hot reload
 
@@ -375,7 +375,7 @@ flowchart TD
 
 The route extractor accepts an original input path, resolves the corresponding output, follows static imports, and reads the associated stylesheet once. Pass a successful build with metadata and retain the artifacts. A standalone HTML document already carries its CSS.
 
-The injector accepts a string, a Bun file, or a response. It escapes closing style sequences and delegates HTML parsing to `HTMLRewriter`. Return the resulting response directly to preserve streaming, headers, and status.
+The injector accepts a string, a Bun file, or a response. It escapes closing style sequences and delegates HTML parsing to `HTMLRewriter`. Return the response directly to preserve streaming, status, and application headers. The injector drops stale validators and lengths. The [application guide](applications.md) covers nonces, cancellation, route links, and compression.
 
 ## Precompiled design systems · `precompile.ts`
 
@@ -387,7 +387,9 @@ The injector accepts a string, a Bun file, or a response. It escapes closing sty
 | `concurrency`   | Bound subprocess execution. The caller's entry order determines output order.                                              |
 | Styles          | Pass unique sheets through Bun and collect `styles.css` plus any copied assets.                                            |
 | `bytecodeCache` | Also emit Bun-specific bytecode and its JavaScript under `bytecode/`.                                                      |
-| Failure         | Terminate the private pool in a finally block. Earlier successful writes can remain on disk.                               |
+| Failure         | Release the private session. Keep the current directory until the prepared output passes validation.                       |
+
+See [design system publication](applications.md#publish-a-design-system) for `minify`, `precompress`, manifest-based cleanup, and publication failures. A supplied `session` owns the pool and stays available after publication.
 
 The serializer already separates the JavaScript declarations from bundler-only imports. The precompiler uses those sections directly. Keep factory modules available to consumers if a design system exports recipes.
 

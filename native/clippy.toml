@@ -1,0 +1,149 @@
+avoid-breaking-exported-api = false
+allow-unwrap-in-tests = false
+allow-expect-in-tests = false
+allow-panic-in-tests = false
+allow-dbg-in-tests = false
+allow-print-in-tests = false
+allow-indexing-slicing-in-tests = false
+allow-useless-vec-in-tests = false
+cognitive-complexity-threshold = 20
+excessive-nesting-threshold = 4
+too-many-arguments-threshold = 7
+too-many-lines-threshold = 90
+type-complexity-threshold = 160
+enum-variant-size-threshold = 200
+enum-variant-name-threshold = 3
+large-error-threshold = 128
+pass-by-value-size-limit = 16
+single-char-binding-names-threshold = 3
+trivial-copy-size-limit = 16
+verbose-bit-mask-threshold = 1
+array-size-threshold = 512000
+stack-size-threshold = 512000
+future-size-threshold = 8192
+literal-representation-threshold = 10
+max-fn-params-bools = 2
+max-struct-bools = 2
+max-include-file-size = 1000000
+max-suggested-slice-pattern-length = 3
+max-trait-bounds = 3
+vec-box-size-threshold = 4096
+unnecessary-box-size = 128
+allowed-idents-below-min-chars = ["x", "y", "z", "i", "j", "n", "f"]
+doc-valid-idents = [".."]
+await-holding-invalid-types = [
+  "parking_lot::MutexGuard",
+  "parking_lot::MappedMutexGuard",
+  "parking_lot::RwLockReadGuard",
+  "parking_lot::MappedRwLockReadGuard",
+  "parking_lot::RwLockWriteGuard",
+  "parking_lot::MappedRwLockWriteGuard",
+]
+disallowed-names = [
+  "foo",
+  "bar",
+  "baz",
+  "tmp",
+  "temp",
+  "data",
+  "val",
+  "thing",
+  "stuff",
+  "date",
+  "todo",
+  "fixme",
+  "xxx",
+  "test",
+  "qux",
+  "info",
+  "value",
+  "item",
+  "price",
+  "amount",
+]
+disallowed-macros = [
+  { path = "std::dbg" },
+  { path = "std::todo" },
+  { path = "std::unimplemented" },
+  { path = "std::print" },
+  { path = "std::println" },
+  { path = "std::eprint" },
+  { path = "std::eprintln" },
+  { path = "anyhow::anyhow" },
+  { path = "anyhow::bail" },
+  { path = "anyhow::ensure" },
+  { path = "std::assert" },
+  { path = "std::assert_eq" },
+  { path = "std::assert_ne" },
+  { path = "std::debug_assert" },
+  { path = "std::debug_assert_eq" },
+  { path = "std::debug_assert_ne" },
+  { allow-invalid = true, path = "proptest::proptest" },
+  { allow-invalid = true, path = "proptest::prop_assert" },
+  { allow-invalid = true, path = "proptest::prop_assert_eq" },
+  { allow-invalid = true, path = "proptest::prop_assert_ne" },
+  { allow-invalid = true, path = "proptest::prop_assume" },
+  { path = "proptest::prelude::proptest" },
+  { path = "proptest::prelude::prop_assert" },
+  { path = "proptest::prelude::prop_assert_eq" },
+  { path = "proptest::prelude::prop_assert_ne" },
+  { path = "proptest::prelude::prop_assume" },
+  { path = "snapbox::assert_data_eq" },
+]
+disallowed-methods = [
+  { path = "std::mem::forget" },
+  { path = "std::process::exit" },
+  { path = "std::process::abort" },
+  { path = "std::env::set_var" },
+  { path = "std::env::remove_var" },
+  { allow-invalid = true, path = "std::io::Error::new" },
+  { allow-invalid = true, path = "std::io::Error::other" },
+  { allow-invalid = true, path = "core::io::Error::new" },
+  { allow-invalid = true, path = "core::io::Error::other" },
+  { path = "std::time::SystemTime::now" },
+  { path = "f64::to_string" },
+  { path = "f32::to_string" },
+  { path = "anyhow::Error::msg" },
+  { path = "slice::split_at" },
+  { path = "slice::split_at_mut" },
+  { path = "slice::chunks" },
+  { path = "slice::chunks_exact" },
+  { path = "slice::rchunks" },
+  { path = "slice::rchunks_exact" },
+  { path = "slice::windows" },
+  { path = "slice::copy_from_slice" },
+  { path = "slice::clone_from_slice" },
+  { path = "slice::rotate_left" },
+  { path = "slice::rotate_right" },
+  { path = "slice::swap" },
+  { path = "std::vec::Vec::remove" },
+  { path = "std::vec::Vec::insert" },
+  { path = "std::vec::Vec::swap_remove" },
+  { path = "std::vec::Vec::split_off" },
+  { path = "std::vec::Vec::drain" },
+  { path = "std::string::String::remove" },
+  { path = "std::string::String::insert" },
+  { path = "std::string::String::insert_str" },
+  { path = "std::string::String::split_off" },
+  { path = "std::string::String::drain" },
+  { path = "std::string::String::truncate" },
+  { path = "str::split_at" },
+  { path = "str::split_at_mut" },
+  { path = "std::time::Duration::from_secs_f64" },
+  { path = "std::time::Duration::from_secs_f32" },
+  { path = "std::time::Duration::mul_f64" },
+  { path = "std::time::Duration::mul_f32" },
+  { path = "std::time::Duration::div_f64" },
+  { path = "std::time::Duration::div_f32" },
+  { path = "std::cell::RefCell::borrow" },
+  { path = "std::cell::RefCell::borrow_mut" },
+]
+disallowed-types = [
+  { path = "anyhow::Error" },
+  { path = "anyhow::Result" },
+  { path = "std::sync::Mutex" },
+  { path = "std::sync::RwLock" },
+  { path = "std::sync::Condvar" },
+]
+# phf_macros uses syn 2. Oxc and the Node-API derive macros use syn 3.
+allowed-duplicate-crates = ["syn"]

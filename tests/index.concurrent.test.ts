@@ -70,6 +70,31 @@ describe('package.json constraints', () => {
     }
   })
 
+  test('all package entry points and the subprocess exclude comparison tooling', async () => {
+    const pkg = await import('../package.json')
+    const excluded =
+      /^(?:vite|vitest|rolldown|@rolldown\/[^/]+|esbuild|@vanilla-extract\/(?:vite|esbuild)-plugin)(?:\/|$)/
+    const entries = Object.values(pkg.exports).flatMap((item) =>
+      typeof item === 'string' ? [item] : Object.values(item),
+    )
+    const result = await Bun.build({
+      target: 'bun',
+      entrypoints: [...new Set([...entries, './src/worker.ts'])],
+      packages: 'external',
+      metafile: true,
+    })
+    if (!result.metafile) throw new Error('Missing entry point graph')
+    const imports = Object.values(result.metafile.inputs).flatMap((input) =>
+      input.imports.map((item) => item.original ?? item.path),
+    )
+    expect(imports).toContain('oxc-parser')
+    expect(
+      [...imports, ...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDependencies)].filter((name) =>
+        excluded.test(name),
+      ),
+    ).toEqual([])
+  })
+
   // B23: Package uses the `bun` export condition, indicating it ships
   // TypeScript source directly as entry points (Bun-native, no build step).
   test('package.json exports include bun condition', async () => {

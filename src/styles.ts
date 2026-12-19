@@ -21,6 +21,7 @@ export class StyleRegistry {
   constructor(
     private readonly root: string,
     private readonly sourcemap: boolean,
+    private readonly publish?: (path: string) => Promise<string>,
   ) {}
   /** Release all sheets and their owners when the build ends or the server disposes the plugin. */
   clear() {
@@ -50,7 +51,9 @@ export class StyleRegistry {
   register(sheet: StyleSheet) {
     if (sheet.globalRules?.length) sheet = this.importGlobals(sheet, sheet.globalRules)
     const hash = Bun.hash(sheet.css, Bun.hash(sheet.file)).toString(36)
-    const map = this.sourcemap ? '-' + Bun.hash(JSON.stringify(sheet.mappings)).toString(36) : ''
+    const map = this.sourcemap
+      ? '-' + Bun.hash(JSON.stringify([sheet.mappings, sheet.source])).toString(36)
+      : ''
     const id = `vanilla-extract:${hash}${map}.css`
     const existing = this.styles.get(id)
     if (existing && (existing.file !== sheet.file || existing.css !== sheet.css))
@@ -93,7 +96,15 @@ export class StyleRegistry {
       ({ path, importer }) => {
         const sheet = styles.get(importer)
         if (!sheet || /^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(path)) return
-        return { path: resolve(dirname(resolve(root, sheet.file)), path), namespace: 'file' }
+        const [file] = path.split(/[?#]/)
+        if (!file) return
+        const physical = resolve(dirname(resolve(root, sheet.file)), file)
+        if (this.publish && !file.endsWith('.css'))
+          return this.publish(physical).then((url) => ({
+            path: url + path.slice(file.length),
+            external: true,
+          }))
+        return { path: physical, namespace: 'file' }
       },
     )
     build.onLoad({ filter: /.*/, namespace }, ({ path }) => {

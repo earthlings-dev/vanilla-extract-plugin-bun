@@ -22,7 +22,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { resolve } from 'node:path'
 
 import { vanillaExtractBunPlugin } from '../src/index'
-import { WorkerPool } from '../src/workerPool'
+import type { WorkerPool } from '../src/workerPool'
 import {
   FIXTURE_BASIC,
   FIXTURE_SHARED,

@@ -6,14 +6,14 @@
  *
  * @module precompile
  */
-import { lstat } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import type { CompileOptions } from './compiler'
 import { renderModule } from './moduleSerializer'
+import { clearRelease, publish } from './publish'
+import { InputChecks, StyleRevision, StyleSession } from './session'
 import { StyleRegistry } from './styles'
 import { CSS_TS_FILTER, findPackageName } from './utils'
-import { WorkerPool } from './workerPool'
 
 /** Select source modules, their evaluation settings, and the root of the generated design system. */
 export interface PrecompileOptions extends Pick<
@@ -22,6 +22,10 @@ export interface PrecompileOptions extends Pick<
 > {
   /** Also emit Bun bytecode and its JavaScript entry files under `bytecode/`. Use the same Bun version to load them. */
   bytecodeCache?: boolean
+  /** Minify JavaScript and CSS before publishing. */
+  minify?: boolean
+  /** Write smaller .gz and .br variants of emitted JavaScript and CSS. */
+  precompress?: boolean
   /** Absolute paths or paths relative to rootPath. The first occurrence of each entry determines its position in the merged CSS. */
   entries?: string[]
   /** Destination for the relative module tree, shared stylesheet, assets, and optional bytecode. */
@@ -34,6 +38,8 @@ export interface PrecompileOptions extends Pick<
   rootPath: string
   /** Maximum number of simultaneous worker processes. Output order is independent of completion order. */
   concurrency?: number
+  /** Supply a caller-owned cache for repeated design system builds. */
+  session?: StyleSession
 }
 
 function discover({ rootPath, patterns = ['**/*.css.ts', '**/*.css.tsx'] }: PrecompileOptions) {
@@ -52,30 +58,17 @@ function discover({ rootPath, patterns = ['**/*.css.ts', '**/*.css.tsx'] }: Prec
 
 function destination(root: string, outdir: string, file: string) {
   const path = relative(root, file)
+  if (isAbsolute(path) || path === '..' || path.startsWith('..' + sep))
+    throw new Error('Output must stay inside outdir')
   if (!CSS_TS_FILTER.test(path)) throw new Error(`Expected a style entry. Received ${path}`)
   const current = resolve(outdir, path.replace(CSS_TS_FILTER, '.css.js'))
   if (current === file) throw new Error(`Output would overwrite ${path}`)
   return current
 }
 
-async function validateOutput(outdir: string, file: string) {
-  const path = relative(outdir, file)
-  if (!path || isAbsolute(path) || path === '..' || path.startsWith('..' + sep))
-    throw new Error('Output must stay inside outdir')
-  let current = outdir
-  for (const segment of path.split(sep)) {
-    current = join(current, segment)
-    const stat = await lstat(current).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error
-      return undefined
-    })
-    if (stat?.isSymbolicLink()) throw new Error(`Output crosses a symbolic link at ${path}`)
-  }
-}
-
 /**
  * Check output destinations before compiling. Refuse path traversal, symlinks below the output directory, and conflicting JavaScript output names.
- * Entry failures release the worker pool even when other jobs are still pending. A write failure can leave earlier outputs on disk.
+ * Entry failures release the worker pool even when other jobs are still pending. Stage the complete output before replacing an existing release.
  *
  * @example
  * await precompileDesignSystem({
@@ -90,28 +83,39 @@ export async function precompileDesignSystem(options: PrecompileOptions) {
   const outdir = resolve(options.outdir)
   const files = options.entries?.length ? options.entries : discover(options)
   const entries = [...new Set(files.map((path) => resolve(rootPath, path)))]
+  const relation = relative(outdir, rootPath)
+  if (!relation || (!isAbsolute(relation) && relation !== '..' && !relation.startsWith('..' + sep)))
+    throw new Error('The output directory cannot contain the source tree')
   if (!entries.length) {
     console.warn('[vanilla-extract] No .css.ts files found to precompile')
+    await clearRelease(outdir)
     return
   }
   const outputs = entries.map((file) => destination(rootPath, outdir, file))
-  for (const path of outputs) await validateOutput(outdir, path)
   if (new Set(outputs).size !== outputs.length)
     throw new Error('Several entries would write the same JavaScript file')
-  const pool = new WorkerPool(options.concurrency)
+  const session =
+    options.session ??
+    new StyleSession(options.concurrency === undefined ? {} : { concurrency: options.concurrency })
+  const revision = new StyleRevision()
+  const checks = new InputChecks()
   try {
     const results = await Promise.all(
       entries.map(async (filePath) =>
-        pool.compile({
-          filePath,
-          rootPath,
-          identOption: options.identOption ?? 'short',
-          packageName: options.packageName ?? (await findPackageName(filePath)),
-          discoverPackages: options.packageName === undefined,
-          ...(options.aliases && { aliases: options.aliases }),
-          ...(options.env && { env: options.env }),
-          ...(options.development !== undefined && { development: options.development }),
-        }),
+        session.compile(
+          {
+            filePath,
+            rootPath,
+            identOption: options.identOption ?? 'short',
+            packageName: options.packageName ?? (await findPackageName(filePath)),
+            discoverPackages: options.packageName === undefined,
+            ...(options.aliases && { aliases: options.aliases }),
+            ...(options.env && { env: options.env }),
+            ...(options.development !== undefined && { development: options.development }),
+          },
+          revision,
+          checks,
+        ),
       ),
     )
     const registry = new StyleRegistry(rootPath, false)
@@ -124,28 +128,24 @@ export async function precompileDesignSystem(options: PrecompileOptions) {
       files: { [entry]: renderModule({ exportStatements: [], functionImports: [] }, [...imports]) },
       plugins: [{ name: 'precompile-styles', setup: (build) => registry.setup(build) }],
       target: 'browser',
+      minify: options.minify ?? false,
     })
     const outputFiles = new Map<string, string | Blob>()
+    const minifier = options.minify ? new Bun.Transpiler({ loader: 'js', minifyWhitespace: true }) : undefined
     for (const [i, output] of outputs.entries()) {
       const result = results[i]
-      if (result) outputFiles.set(output, renderModule(result.module))
+      if (result) {
+        const source = renderModule(result.module)
+        outputFiles.set(output, minifier ? minifier.transformSync(source) : source)
+      }
     }
     outputFiles.set(join(outdir, 'styles.css'), '')
     for (const artifact of cssBuild.outputs) {
       if (artifact.path.endsWith('.css')) outputFiles.set(join(outdir, 'styles.css'), artifact)
       else if (artifact.kind === 'asset') outputFiles.set(join(outdir, artifact.path), artifact)
     }
-    for (const path of outputFiles.keys()) if (!outputs.includes(path)) await validateOutput(outdir, path)
-    for (const [path, source] of outputFiles) await Bun.write(path, source)
-    if (options.bytecodeCache) {
-      const bytecode = await Bun.build({ entrypoints: outputs, root: outdir, target: 'bun', bytecode: true })
-      for (const output of bytecode.outputs) {
-        const target = join(outdir, 'bytecode', output.path)
-        await validateOutput(outdir, target)
-        await Bun.write(target, output)
-      }
-    }
+    await publish(outdir, outputFiles, outputs, options, revision)
   } finally {
-    pool.terminate()
+    if (!options.session) session.dispose()
   }
 }

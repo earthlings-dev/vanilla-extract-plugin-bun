@@ -19,7 +19,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
 import { compileDev } from '../src/compiler'
-import { WorkerPool } from '../src/workerPool'
+import type { WorkerPool } from '../src/workerPool'
 import { compileOpts, FIXTURE_SHARED, withWorkerPool } from './test-helpers'
 
 describe('dev mode pipeline', () => {

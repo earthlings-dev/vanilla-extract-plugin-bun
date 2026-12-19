@@ -8,7 +8,7 @@
  * A directory watcher survives editors that replace a file by renaming it. Share one watcher among entries and retire unused subscriptions after a successful rebuild.
  * @module development
  */
-import { type FSWatcher, mkdtempSync, rmSync, watch, writeFileSync } from 'node:fs'
+import { type FSWatcher, mkdtempSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
@@ -20,13 +20,14 @@ interface Entry {
   file: string
   trigger: string
   inputs: Set<string>
+  committed: string[]
 }
 
 // Bun watches real files in the file namespace. A private file lets any input invalidate its style entry.
 export class DevelopmentGraph {
   private directory?: string
   private readonly entries = new Map<string, Entry>()
-  private readonly folders = new Map<string, FSWatcher>()
+  private readonly folders = new Map<string, { watcher: FSWatcher; count: number }>()
   private readonly byTrigger = new Map<string, Entry>()
   private readonly subscribers = new Map<string, Set<Entry>>()
   private readonly pending = new Set<Entry>()
@@ -42,7 +43,9 @@ export class DevelopmentGraph {
 
   private subscribe(entry: Entry, file: string) {
     const dir = dirname(file)
-    if (!this.folders.has(dir)) {
+    const folder = this.folders.get(dir)
+    if (folder) folder.count++
+    else {
       const watcher = watch(dir, { persistent: false }, (_, name) => {
         if (name) {
           for (const subscriber of this.subscribers.get(resolve(dir, name)) ?? []) this.invalidate(subscriber)
@@ -50,7 +53,7 @@ export class DevelopmentGraph {
           for (const subscriber of this.entries.values()) this.invalidate(subscriber)
         }
       })
-      this.folders.set(dir, watcher)
+      this.folders.set(dir, { watcher, count: 1 })
     }
     let subscribers = this.subscribers.get(file)
     if (!subscribers) this.subscribers.set(file, (subscribers = new Set()))
@@ -58,11 +61,20 @@ export class DevelopmentGraph {
     entry.inputs.add(file)
   }
 
-  /** Replace the input set only after evaluation succeeds. A syntax error must leave a way to observe the repair. */
-  track(file: string, dependencies: string[]) {
+  /** Watch the last good graph and any paths that could repair a failed compilation. */
+  track(file: string, dependencies: string[], failed = false) {
     const entry = this.entries.get(file)
     if (!entry || this.closed) return
-    const next = new Set([file, ...dependencies])
+    if (!failed) entry.committed = dependencies
+    const next = new Set([file, ...entry.committed])
+    if (failed) {
+      for (let path of dependencies) {
+        // Observe creation of the first missing directory as well as missing files.
+        while (dirname(path) !== path && !statSync(dirname(path), { throwIfNoEntry: false })?.isDirectory())
+          path = dirname(path)
+        next.add(path)
+      }
+    }
     for (const input of next) if (!entry.inputs.has(input)) this.subscribe(entry, input)
     for (const input of entry.inputs) {
       if (next.has(input)) continue
@@ -70,12 +82,11 @@ export class DevelopmentGraph {
       const subscribers = this.subscribers.get(input)
       subscribers?.delete(entry)
       if (!subscribers?.size) this.subscribers.delete(input)
-    }
-    const folders = new Set([...this.subscribers.keys()].map(dirname))
-    for (const [path, watcher] of this.folders) {
-      if (!folders.has(path)) {
-        watcher.close()
-        this.folders.delete(path)
+      const dir = dirname(input)
+      const folder = this.folders.get(dir)
+      if (folder && --folder.count === 0) {
+        folder.watcher.close()
+        this.folders.delete(dir)
       }
     }
   }
@@ -89,7 +100,7 @@ export class DevelopmentGraph {
     }
     const trigger = join(this.directory, `${this.entries.size}.ve-entry.ts`)
     writeFileSync(trigger, '')
-    const entry: Entry = { file, trigger, inputs: new Set() }
+    const entry: Entry = { file, trigger, inputs: new Set(), committed: [] }
     this.entries.set(file, entry)
     this.byTrigger.set(trigger, entry)
     this.subscribe(entry, file)
@@ -128,7 +139,7 @@ export class DevelopmentGraph {
     this.closed = true
     process.off('exit', this.dispose)
     this.pending.clear()
-    for (const watcher of this.folders.values()) watcher.close()
+    for (const { watcher } of this.folders.values()) watcher.close()
     this.folders.clear()
     this.subscribers.clear()
     this.entries.clear()

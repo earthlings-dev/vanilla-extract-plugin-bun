@@ -6,6 +6,9 @@
     ".": "./src/index.ts",
     "./criticalCss": "./src/criticalCss.ts",
     "./precompile": "./src/precompile.ts",
+    "./runtime": "./src/runtime.ts",
+    "./application": "./src/application.ts",
+    "./assets": "./src/assetResponse.ts",
     "./eslint-plugin": "./src/eslint-plugin.ts",
     "./macros/theme": "./src/macros/theme.ts",
     "./macros/css": "./src/macros/css.ts"
