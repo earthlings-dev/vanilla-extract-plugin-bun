@@ -93,7 +93,7 @@
     "bun": ">=1.4.5 || >=1.5.0-canary.1"
   },
   "dependencies": {
-    "oxc-parser": "0.163.0"
+    "oxc-parser": "0.164.0"
   },
   "peerDependencies": {
     "@vanilla-extract/css": "^1.21.3",
